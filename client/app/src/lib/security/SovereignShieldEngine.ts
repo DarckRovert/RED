@@ -13,6 +13,7 @@
 
 import { registerPlugin } from "@capacitor/core";
 import { giantFiberReflex } from "../neuro/GiantFiberReflexEngine";
+import { getActiveEditionMeta } from "../miniapp/editionCatalog";
 
 export interface SpamPattern {
     pattern: string;
@@ -585,7 +586,7 @@ export class SovereignShieldEngine {
                 },
                 {
                     packageName: process.env.NEXT_PUBLIC_RED_EDITION === 'vs' ? "f.red.app.vs" : "f.red.app",
-                    appName: process.env.NEXT_PUBLIC_RED_EDITION === 'vs' ? "RED — Vega y Sánchez" : "RED Sovereign Mesh",
+                    appName: getActiveEditionMeta()?.appName || "RED Sovereign Mesh",
                     isSystemApp: false,
                     riskScore: 10,
                     riskLevel: "low",

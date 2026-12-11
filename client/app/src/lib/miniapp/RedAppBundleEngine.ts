@@ -102,7 +102,7 @@ export class RedAppBundleEngine {
             setItem: (key, value) => call('storage.setItem', { key, value }),
             removeItem: (key) => call('storage.removeItem', { key }),
             clear: () => call('storage.clear'),
-            exportFile: (filename, content, mime, share) => call('storage.exportFile', { filename, content, mime, share })
+            exportFile: (filename, content, mime, share, folder) => call('storage.exportFile', { filename, content, mime, share, folder })
         },
 
         ai: {
