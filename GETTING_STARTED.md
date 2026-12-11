@@ -38,8 +38,8 @@ cargo test --workspace
 # Ejecutar la verificación de integridad y SSOT (42 checks canónicos)
 node client/app/scripts/check_release_integrity.js --strict
 
-# Ejecutar pruebas del ecosistema MiniApp y SGAF Campo
-cd client/app && node scripts/test-phase7-miniapps-payments.js && node scripts/test-vs-sgaf-miniapp.js
+# Ejecutar pruebas del ecosistema MiniApp y catálogo de ediciones
+cd client/app && node scripts/test-phase7-miniapps-payments.js && node scripts/test-miniapp-edition-catalog.js
 ```
 
 ### 3. Sincronización y Compilación Android
@@ -48,11 +48,11 @@ cd client/app && node scripts/test-phase7-miniapps-payments.js && node scripts/t
 cd client/app
 npx cap sync android
 
-# Compilar APK de Release firmado con esquema dual (v1 + v2)
+# Compilar APK de Release estándar (f.red.app, edición pública)
 cd android
-./gradlew assembleRelease
+./gradlew assembleStandardRelease
 ```
-*(En Windows PowerShell 5.1, con JDK 21, Android SDK 35 / NDK 27+ y `cargo-ndk` configurados, usar `npm.cmd run build:mobile`, `npx.cmd cap sync android` y `.\gradlew.bat assembleRelease --no-daemon --no-parallel`).*
+*(En Windows PowerShell 5.1, con JDK 21, Android SDK 35 / NDK 27+ y `cargo-ndk` configurados, usar `npm.cmd run build:mobile`, `npx.cmd cap sync android` y `npm.cmd run build:apk` — o `build:mobile:vs` + `build:apk:vs` para compilaciones licenciadas con overlay externo).*
 
 ### 4. Instalación en Dispositivos Físicos mediante ADB
 ```bash

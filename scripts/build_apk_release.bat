@@ -18,9 +18,9 @@ set CAPACITOR_BUILD=true
 call npm.cmd run build:mobile
 call npx.cmd cap sync android
 
-echo [2/4] Building Android AAB & APK Release...
+echo [2/4] Building Android Standard AAB & APK Release...
 cd /d "%~dp0\..\client\app\android"
-call gradlew.bat bundleRelease assembleRelease
+call gradlew.bat bundleStandardRelease assembleStandardRelease
 
 if %ERRORLEVEL% NEQ 0 (
     echo BUILD FAILED - Check errors above

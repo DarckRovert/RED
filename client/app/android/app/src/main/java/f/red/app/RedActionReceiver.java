@@ -22,8 +22,8 @@ import java.nio.charset.StandardCharsets;
  */
 public class RedActionReceiver extends BroadcastReceiver {
     private static final String TAG = "RedActionReceiver";
-    public static final String ACTION_PANIC_SOS = "f.red.app.ACTION_PANIC_SOS";
-    public static final String ACTION_SILENCE = "f.red.app.ACTION_SILENCE";
+    public static final String ACTION_PANIC_SOS = BuildConfig.APPLICATION_ID + ".ACTION_PANIC_SOS";
+    public static final String ACTION_SILENCE = BuildConfig.APPLICATION_ID + ".ACTION_SILENCE";
     private static final String EMERGENCY_BEACON_URL = "http://127.0.0.1:7333/api/emergency/beacons";
 
     @Override

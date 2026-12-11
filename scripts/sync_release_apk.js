@@ -3,8 +3,16 @@ const path = require('path');
 const crypto = require('crypto');
 
 const rootDir = path.resolve(__dirname, '..');
-const apkSrc = path.join(rootDir, 'client', 'app', 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
-const aabSrc = path.join(rootDir, 'client', 'app', 'android', 'app', 'build', 'outputs', 'bundle', 'release', 'app-release.aab');
+const apkCandidates = [
+    path.join(rootDir, 'client', 'app', 'android', 'app', 'build', 'outputs', 'apk', 'standard', 'release', 'app-standard-release.apk'),
+    path.join(rootDir, 'client', 'app', 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'),
+];
+const aabCandidates = [
+    path.join(rootDir, 'client', 'app', 'android', 'app', 'build', 'outputs', 'bundle', 'standardRelease', 'app-standard-release.aab'),
+    path.join(rootDir, 'client', 'app', 'android', 'app', 'build', 'outputs', 'bundle', 'release', 'app-release.aab'),
+];
+const apkSrc = apkCandidates.find(p => fs.existsSync(p)) || apkCandidates[0];
+const aabSrc = aabCandidates.find(p => fs.existsSync(p)) || aabCandidates[0];
 const releaseDir = path.join(rootDir, 'release-assets');
 
 if (!fs.existsSync(apkSrc)) {

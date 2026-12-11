@@ -31,6 +31,8 @@ export interface RedAppManifest {
     category: RedAppCategory;
     permissions: RedPermissionScope[];  // Required permissions
     entryPoint: string;                 // Relative path (usually 'index.html')
+    distribution?: 'public' | 'corporate-vs';
+    exportable?: boolean;
     bundleHash?: string;                // BLAKE3 / SHA-256 integrity hash
     signature?: string;                 // Ed25519 author signature
     createdAt: number;                  // Timestamp

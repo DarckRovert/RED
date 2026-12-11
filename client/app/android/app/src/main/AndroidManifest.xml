@@ -164,8 +164,8 @@
             android:enabled="true"
             android:exported="false">
             <intent-filter>
-                <action android:name="f.red.app.ACTION_PANIC_SOS" />
-                <action android:name="f.red.app.ACTION_SILENCE" />
+                <action android:name="${applicationId}.ACTION_PANIC_SOS" />
+                <action android:name="${applicationId}.ACTION_SILENCE" />
             </intent-filter>
         </receiver>
     </application>

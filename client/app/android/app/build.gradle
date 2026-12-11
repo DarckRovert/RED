@@ -18,6 +18,22 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig true
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        standard {
+            dimension "edition"
+        }
+        vs {
+            dimension "edition"
+            applicationIdSuffix ".vs"
+            versionNameSuffix "-vs"
+        }
+    }
+
     aaptOptions {
         // Force AAPT to not ignore the _next Javascript chunks folder!
         ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'

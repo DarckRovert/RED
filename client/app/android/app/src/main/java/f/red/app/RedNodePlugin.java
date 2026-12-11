@@ -1379,7 +1379,7 @@ public class RedNodePlugin extends Plugin {
     // NATIVE USB-OTG SERIAL DRIVER (LoRa Semtech / Meshtastic / FTDI / CP210x / CH340)
     // ─────────────────────────────────────────────────────────────────────────────
 
-    private static final String ACTION_USB_PERMISSION = "f.red.app.USB_PERMISSION";
+    private static final String ACTION_USB_PERMISSION = BuildConfig.APPLICATION_ID + ".USB_PERMISSION";
     private UsbSerialPort currentUsbPort = null;
     private UsbDeviceConnection currentUsbConnection = null;
     private SerialInputOutputManager currentUsbIoManager = null;

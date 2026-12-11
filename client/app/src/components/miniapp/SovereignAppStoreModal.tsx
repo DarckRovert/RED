@@ -5,6 +5,7 @@ import { useTranslation } from '../../lib/i18n/i18nEngine';
 import { RED_VERSION } from '../../lib/version';
 import { RedAppManifest, RedAppBundle, RedPermissionScope, RedAppCategory } from '../../lib/miniapp/RedSDKTypes';
 import { redAppRegistry, InstalledAppEntry } from '../../lib/miniapp/RedAppRegistry';
+import { getActiveEditionMeta } from '../../lib/miniapp/editionCatalog';
 import { RedAppBundleEngine } from '../../lib/miniapp/RedAppBundleEngine';
 import { meshRouter } from '../../lib/mesh/meshRouter';
 import { encode, createPacket, BROADCAST_RECIPIENT } from '../../lib/mesh/meshProtocol';
@@ -451,6 +452,10 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
     };
 
     const handleExportApp = (bundle: RedAppBundle) => {
+        if (bundle.manifest.exportable === false) {
+            toast.info(`🔒 ${bundle.manifest.name} es una Mini-App corporativa de uso interno (no exportable).`);
+            return;
+        }
         TacticalAudioEngine.playTap();
         const pkg = redAppRegistry.exportAppPackage(bundle.manifest.id);
         const content = pkg || JSON.stringify(bundle, null, 2);
@@ -466,6 +471,10 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
     };
 
     const handleBroadcastApp = (bundle: RedAppBundle) => {
+        if (bundle.manifest.exportable === false) {
+            toast.info(`🔒 ${bundle.manifest.name} es una Mini-App corporativa de uso interno (no retransmitible).`);
+            return;
+        }
         TacticalAudioEngine.playTap();
         try {
             const pkg = redAppRegistry.exportAppPackage(bundle.manifest.id);
@@ -685,6 +694,24 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                 </div>
 
                 {/* ── HUD DE TELEMETRÍA TÁCTICA SUPERIOR ── */}
+                {getActiveEditionMeta() && (
+                    <div style={{
+                        padding: "7px 16px",
+                        background: "rgba(234, 179, 8, 0.12)",
+                        borderBottom: "1px solid rgba(234, 179, 8, 0.35)",
+                        color: "#FDE047",
+                        fontSize: "0.72rem",
+                        fontFamily: "JetBrains Mono, monospace",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        flexWrap: "wrap"
+                    }}>
+                        <span>🏢 <strong>Edición Corporativa:</strong> {getActiveEditionMeta()?.companyName} (RUC {getActiveEditionMeta()?.ruc})</span>
+                        <span style={{ opacity: 0.9 }}>{getActiveEditionMeta()?.licenseNotice}</span>
+                    </div>
+                )}
                 <div style={{
                     padding: "6px 16px",
                     background: "rgba(3, 7, 18, 0.92)",
@@ -851,7 +878,11 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                                                     </div>
                                                 </div>
                                             </div>
-                                            {entry.isBuiltin ? (
+                                            {entry.manifest.distribution === 'corporate-vs' ? (
+                                                <span style={{ fontSize: "0.62rem", padding: "2px 6px", background: "rgba(234, 179, 8, 0.16)", border: "1px solid rgba(234, 179, 8, 0.55)", color: "#FACC15", borderRadius: "6px", fontWeight: 900, textTransform: "uppercase" }}>
+                                                    Corporativa V&amp;S
+                                                </span>
+                                            ) : entry.isBuiltin ? (
                                                 <span style={{ fontSize: "0.62rem", padding: "2px 6px", background: "rgba(0, 230, 118, 0.15)", border: "1px solid rgba(0, 230, 118, 0.5)", color: "var(--accent-emerald)", borderRadius: "6px", fontWeight: 900, textTransform: "uppercase" }}>
                                                     Oficial
                                                 </span>
@@ -879,22 +910,26 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                                     {/* Action Footbar */}
                                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: "10px", borderTop: "1px solid rgba(255, 255, 255, 0.08)", marginTop: "auto" }}>
                                         <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleBroadcastApp(entry.bundle)}
-                                                style={{ padding: "6px 8px", background: "rgba(255, 255, 255, 0.06)", border: "1px solid rgba(255, 255, 255, 0.12)", color: "#FFFFFF", borderRadius: "8px", fontSize: "0.75rem", cursor: "pointer" }}
-                                                title="Transmitir paquete por radio/malla"
-                                            >
-                                                📡
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleExportApp(entry.bundle)}
-                                                style={{ padding: "6px 8px", background: "rgba(255, 255, 255, 0.06)", border: "1px solid rgba(255, 255, 255, 0.12)", color: "#FFFFFF", borderRadius: "8px", fontSize: "0.75rem", cursor: "pointer" }}
-                                                title="Exportar archivo .redapp"
-                                            >
-                                                💾
-                                            </button>
+                                            {entry.manifest.exportable !== false && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleBroadcastApp(entry.bundle)}
+                                                        style={{ padding: "6px 8px", background: "rgba(255, 255, 255, 0.06)", border: "1px solid rgba(255, 255, 255, 0.12)", color: "#FFFFFF", borderRadius: "8px", fontSize: "0.75rem", cursor: "pointer" }}
+                                                        title="Transmitir paquete por radio/malla"
+                                                    >
+                                                        📡
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleExportApp(entry.bundle)}
+                                                        style={{ padding: "6px 8px", background: "rgba(255, 255, 255, 0.06)", border: "1px solid rgba(255, 255, 255, 0.12)", color: "#FFFFFF", borderRadius: "8px", fontSize: "0.75rem", cursor: "pointer" }}
+                                                        title="Exportar archivo .redapp"
+                                                    >
+                                                        💾
+                                                    </button>
+                                                </>
+                                            )}
                                             <button
                                                 type="button"
                                                 onClick={() => copyToClipboard(entry.manifest.id, 'App ID')}

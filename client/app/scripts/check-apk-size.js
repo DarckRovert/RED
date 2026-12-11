@@ -1,7 +1,11 @@
 const fs = require('fs');
 const path = require('path');
 
-const apkPath = path.resolve(__dirname, '../android/app/build/outputs/apk/release/app-release.apk');
+const apkCandidates = [
+    path.resolve(__dirname, '../android/app/build/outputs/apk/standard/release/app-standard-release.apk'),
+    path.resolve(__dirname, '../android/app/build/outputs/apk/release/app-release.apk'),
+];
+const apkPath = apkCandidates.find(p => fs.existsSync(p)) || apkCandidates[0];
 const releaseDir = path.resolve(__dirname, '../../../release-assets');
 
 if (!fs.existsSync(apkPath)) {

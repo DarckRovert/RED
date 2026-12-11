@@ -41,6 +41,7 @@ database/
 red-node-data/
 
 # Android / Mobile / Binary Builds
+client/app/src/lib/miniapp/corporate/
 *.apk
 *.aab
 *.ap_

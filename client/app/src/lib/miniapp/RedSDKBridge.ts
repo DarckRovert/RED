@@ -312,8 +312,9 @@ export class RedSDKBridge {
                     const { Capacitor } = await import('@capacitor/core');
                     if (Capacitor.isNativePlatform()) {
                         const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
+                        const safeFolder = String(params?.folder || 'RED_Exports').replace(/[^a-zA-Z0-9._-]/g, '_') || 'RED_Exports';
                         const docRes = await Filesystem.writeFile({
-                            path: `SGAF_Campo/${safeName}`,
+                            path: `${safeFolder}/${safeName}`,
                             data: content,
                             directory: Directory.Documents,
                             encoding: Encoding.UTF8,
@@ -330,14 +331,14 @@ export class RedSDKBridge {
                             });
                             await Share.share({
                                 title: safeName,
-                                text: 'Lote SGAF Campo — Vega y Sánchez',
+                                text: params?.shareText || this.manifest.name || 'Archivo exportado desde RED',
                                 url: cacheRes.uri,
                             });
                         }
                         return {
                             saved: true,
                             native: true,
-                            path: `Documents/SGAF_Campo/${safeName}`,
+                            path: `Documents/${safeFolder}/${safeName}`,
                             uri: docRes.uri,
                             shared: shouldShare,
                         };

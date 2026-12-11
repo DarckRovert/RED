@@ -3,7 +3,11 @@ const path = require('path');
 const zlib = require('zlib');
 
 // Open APK as a ZIP file by reading end of central directory
-const apkPath = path.resolve('android/app/build/outputs/apk/release/app-release.apk');
+const apkCandidates = [
+  path.resolve('android/app/build/outputs/apk/standard/release/app-standard-release.apk'),
+  path.resolve('android/app/build/outputs/apk/release/app-release.apk'),
+];
+const apkPath = apkCandidates.find(p => fs.existsSync(p)) || apkCandidates[0];
 const fd = fs.openSync(apkPath, 'r');
 const stat = fs.statSync(apkPath);
 const bufferSize = Math.min(stat.size, 65536);

@@ -22,6 +22,7 @@ Accede a la documentación técnica y operativa completa del proyecto:
 - 📡 **[Especificación Formal de Protocolo (docs/PROTOCOL_SPEC.md)](docs/PROTOCOL_SPEC.md)**: Formato de trama binaria RED de 96 bytes, acuerdos HPKE y filtros Bloom de deduplicación.
 - 📜 **[Historial de Versiones (CHANGELOG.md)](CHANGELOG.md)**: Registro exhaustivo de cambios y novedades de cada release.
 - 🏛️ **[Manifiesto de la Economía Soberana (docs/SOVEREIGN_ECONOMY_MANIFESTO.md)](docs/SOVEREIGN_ECONOMY_MANIFESTO.md)**: Fundamentación económica, salto de fe comunitario, crítica al gasto termo-calórico y desmitificación de hacks en exchanges centralizados (Binance).
+- 🧩 **[Catálogo Oficial de Mini-Apps y Ediciones (MINIAPP_CATALOG.md)](MINIAPP_CATALOG.md)**: Catálogo público (`Bazaar`, `MeshWiki`, `P2P Battleship`, `Biocybernetic Habitat`) y arquitectura agnóstica de overlay en build para ediciones licenciadas (`standard` vs `vs`).
 - 🏪 **[Guía Táctica del Comerciante Off-Grid (docs/MERCHANT_OFFLINE_GUIDE.md)](docs/MERCHANT_OFFLINE_GUIDE.md)**: Manual práctico para cobro y canje de vales con códigos QR sin internet ni bancos.
 - 🚀 **[Guía de Inicio Rápido (GETTING_STARTED.md)](GETTING_STARTED.md)**: Instrucciones para desarrolladores y configuración de dependencias.
 
@@ -68,7 +69,7 @@ En situaciones de emergencia o denegación de red, las aplicaciones tradicionale
 | **Criptografía** | Clásica (vulnerable a computación cuántica) | **Híbrida Post-Cuántica: ML-KEM-768 (FIPS 203) + ECDH P-256 + AES-256-GCM** |
 | **Audio Táctico** | Códecs pesados (WebM/AAC 32-64 kbps) | **LowBitrateVocoder DSP (8kHz IMA-ADPCM 1.6–3.2 kbps, -97.9% compresión)** |
 | **Cero Datos Ficticios** | Simulación en modo demo | **0% Datos Hardcodeados / 100% Funcionalidad Real Verificada en Hardware** |
-| **MiniApps Soberanas (RedSDK)** | Sin extensibilidad local | **Sandbox `RedSDK` con MiniApp `SGAF Campo — Vega y Sánchez` (`NIC 16` / `NIC 2` off-grid y exportación nativa Android)** |
+| **MiniApps Soberanas (RedSDK)** | Sin extensibilidad local | **Sandbox `RedSDK` con 4 MiniApps públicas nativas y arquitectura de ediciones (`standard` `f.red.app` vs overlay licenciado en build)** |
 
 ---
 

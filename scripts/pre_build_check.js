@@ -307,6 +307,34 @@ if (fs.existsSync(barcodeGradlePath)) {
     }
 }
 
+// ── PASO 6: Higiene de Ediciones (Pública vs Overlay Corporativo) ─────────────
+console.log("\n🛡️ 6. Verificando aislamiento de edición pública y stub corporate/...");
+const corporateIndexPath = path.join(CLIENT_APP, 'src', 'lib', 'miniapp', 'corporate', 'index.ts');
+if (!fs.existsSync(corporateIndexPath)) {
+    const { execFileSync } = require('child_process');
+    execFileSync(process.execPath, [path.join(CLIENT_APP, 'scripts', 'prepare_edition.js'), '--edition=public'], { stdio: 'inherit' });
+}
+const builtinDir = path.join(CLIENT_APP, 'src', 'lib', 'miniapp', 'builtin');
+if (fs.existsSync(builtinDir)) {
+    for (const file of fs.readdirSync(builtinDir)) {
+        const content = fs.readFileSync(path.join(builtinDir, file), 'utf8');
+        if (content.includes('com.vegaysanchez')) {
+            console.error(`  ❌ [FUGA CORPORATIVA] ${file} dentro de builtin/ contiene namespace privado com.vegaysanchez.`);
+            hasError = true;
+        }
+    }
+}
+try {
+    const { execSync } = require('child_process');
+    const trackedCorp = execSync('git ls-files client/app/src/lib/miniapp/corporate', { cwd: ROOT_DIR, encoding: 'utf8' }).trim();
+    if (trackedCorp) {
+        console.error(`  ❌ [FUGA GIT] Archivos en corporate/ rastreados por Git:\n${trackedCorp}`);
+        hasError = true;
+    } else {
+        console.log("  ✅ corporate/ excluido de Git y builtin/ libre de código corporativo.");
+    }
+} catch (_e) {}
+
 // ── RESULTADO FINAL ──────────────────────────────────────────────────────────
 console.log(`\n${"=".repeat(70)}`);
 if (hasError) {

@@ -153,13 +153,14 @@ Write-Host "`n[OK] Rust motor injected into Android project." -ForegroundColor G
 # --- Step 5: Compile Production / Debug APK ---
 
 if ($Release) {
-    Write-Header "Step 5: Compiling Certified Production Release (assembleRelease & bundleRelease)"
+    Write-Header "Step 5: Compiling Certified Production Release (assembleStandardRelease & bundleStandardRelease)"
     Set-Location $ANDROID_PATH
     if (Test-Path "gradlew.bat") {
         Write-Host "Running Gradle production release build..." -ForegroundColor Gray
-        cmd.exe /c "gradlew.bat assembleRelease bundleRelease"
+        cmd.exe /c "gradlew.bat assembleStandardRelease bundleStandardRelease"
         
-        $ApkPath = "$ANDROID_PATH\app\build\outputs\apk\release\app-release.apk"
+        $ApkPath = "$ANDROID_PATH\app\build\outputs\apk\standard\release\app-standard-release.apk"
+        if (-not (Test-Path $ApkPath)) { $ApkPath = "$ANDROID_PATH\app\build\outputs\apk\release\app-release.apk" }
         if (Test-Path $ApkPath) {
             Write-Host "`n[OK] Production Release APK & AAB successfully built!" -ForegroundColor Green
             Write-Host "Path: $ApkPath" -ForegroundColor Cyan

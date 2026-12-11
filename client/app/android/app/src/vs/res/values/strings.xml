@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">RED — Vega y Sánchez</string>
+    <string name="title_activity_main">RED — Vega y Sánchez</string>
+    <string name="package_name">f.red.app.vs</string>
+    <string name="custom_url_scheme">f.red.app.vs</string>
+</resources>

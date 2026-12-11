@@ -5,11 +5,7 @@
  */
 
 import { RedAppManifest, RedAppBundle, RedPermissionScope } from './RedSDKTypes';
-import { bazaarAppBundle } from './builtin/bazaarApp';
-import { meshWikiAppBundle } from './builtin/meshWikiApp';
-import { p2pBattleshipAppBundle } from './builtin/p2pBattleshipApp';
-import { biocyberneticHabitatAppBundle } from './builtin/biocyberneticHabitatApp';
-import { vsSgafFieldAppBundle } from './builtin/vsSgafFieldApp';
+import { getActiveBuiltinBundles } from './editionCatalog';
 
 export interface InstalledAppEntry {
     manifest: RedAppManifest;
@@ -63,13 +59,15 @@ export class RedAppRegistry {
     }
 
     private ensureBuiltinApps() {
-        const builtins: RedAppBundle[] = [
-            bazaarAppBundle,
-            meshWikiAppBundle,
-            p2pBattleshipAppBundle,
-            biocyberneticHabitatAppBundle,
-            vsSgafFieldAppBundle,
-        ];
+        const builtins: RedAppBundle[] = getActiveBuiltinBundles();
+        const activeIds = new Set(builtins.map(b => b.manifest.id));
+
+        // Purgar builtins heredados que no pertenecen a la edición activa (preservando soberanas del usuario)
+        for (const [id, entry] of Array.from(this.apps.entries())) {
+            if (entry.isBuiltin && !activeIds.has(id)) {
+                this.apps.delete(id);
+            }
+        }
 
         builtins.forEach(bundle => {
             const existing = this.apps.get(bundle.manifest.id);
@@ -151,6 +149,10 @@ export class RedAppRegistry {
     public exportAppPackage(appId: string): string | null {
         const entry = this.apps.get(appId);
         if (!entry) return null;
+        if (entry.manifest.exportable === false) {
+            console.warn(`[RedAppRegistry] La Mini-App '${appId}' es corporativa no exportable.`);
+            return null;
+        }
 
         const pkg = {
             format: 'RED_APP_PACKAGE_V1',
