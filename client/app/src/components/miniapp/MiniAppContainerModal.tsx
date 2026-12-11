@@ -32,6 +32,7 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
     const [blobUrl, setBlobUrl] = useState<string>('');
     const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
     const [showPermissionsModal, setShowPermissionsModal] = useState<boolean>(false);
+    const [dynamicTitle, setDynamicTitle] = useState<string>(bundle.manifest.name);
     
     // Granted permissions state
     const [grantedPermissions, setGrantedPermissions] = useState<Set<RedPermissionScope>>(() => {
@@ -54,8 +55,17 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
             publicKey,
             grantedPermissions,
         };
-        return new RedSDKBridge(bundle.manifest, ctx);
+        return new RedSDKBridge(bundle.manifest, ctx, null, (newTitle) => {
+            setDynamicTitle(newTitle);
+        });
     }, [bundle.manifest, userDid, nickname, publicKey]);
+
+    useEffect(() => {
+        setDynamicTitle(bundle.manifest.name);
+        return () => {
+            bridge.destroy();
+        };
+    }, [bridge, bundle.manifest.name]);
 
     // Build Sandboxed HTML Blob URL on mount
     useEffect(() => {
@@ -65,7 +75,6 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
 
         return () => {
             if (url) URL.revokeObjectURL(url);
-            bridge.destroy();
         };
     }, [bundle]);
 
@@ -222,7 +231,7 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                         <div style={{ minWidth: 0, overflow: "hidden" }}>
                             <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                                 <h2 style={{ fontSize: "0.90rem", fontWeight: 900, color: "#FFFFFF", letterSpacing: "0.5px", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "160px" }}>
-                                    {bundle.manifest.name}
+                                    {dynamicTitle}
                                 </h2>
                                 <span style={{ fontSize: "0.62rem", padding: "1px 5px", background: "rgba(0, 229, 255, 0.15)", border: "1px solid rgba(0, 229, 255, 0.5)", color: "var(--accent-cyan)", borderRadius: "4px", fontFamily: "JetBrains Mono, monospace", fontWeight: 800 }}>
                                     v{bundle.manifest.version}
@@ -380,8 +389,8 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                         <iframe
                             ref={iframeRef}
                             src={blobUrl}
-                            title={bundle.manifest.name}
-                            sandbox="allow-scripts allow-forms"
+                            title={dynamicTitle}
+                            sandbox="allow-scripts allow-forms allow-downloads"
                             onLoad={handleIframeLoad}
                             style={{ width: "100%", height: "100%", border: "none", background: "#020306" }}
                         />

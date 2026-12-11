@@ -9,6 +9,7 @@ import { bazaarAppBundle } from './builtin/bazaarApp';
 import { meshWikiAppBundle } from './builtin/meshWikiApp';
 import { p2pBattleshipAppBundle } from './builtin/p2pBattleshipApp';
 import { biocyberneticHabitatAppBundle } from './builtin/biocyberneticHabitatApp';
+import { vsSgafFieldAppBundle } from './builtin/vsSgafFieldApp';
 
 export interface InstalledAppEntry {
     manifest: RedAppManifest;
@@ -67,6 +68,7 @@ export class RedAppRegistry {
             meshWikiAppBundle,
             p2pBattleshipAppBundle,
             biocyberneticHabitatAppBundle,
+            vsSgafFieldAppBundle,
         ];
 
         builtins.forEach(bundle => {
@@ -81,9 +83,13 @@ export class RedAppRegistry {
                     isBuiltin: true,
                 });
             } else {
-                // Update bundle content while preserving user permissions
+                // Update bundle content while preserving user permissions and merging newly added scopes
+                const mergedPerms = Array.from(
+                    new Set([...(existing.grantedPermissions || []), ...bundle.manifest.permissions])
+                );
                 existing.manifest = bundle.manifest;
                 existing.bundle = bundle;
+                existing.grantedPermissions = mergedPerms;
                 existing.isBuiltin = true;
             }
         });
@@ -171,7 +177,16 @@ export class RedAppRegistry {
             const json = typeof atob !== 'undefined' ? decodeURIComponent(escape(atob(encoded))) : Buffer.from(encoded, 'base64').toString('utf8');
             const parsed = JSON.parse(json);
 
-            if (!parsed.bundle || !parsed.bundle.manifest || !parsed.bundle.manifest.id || !parsed.bundle.html) {
+            if (parsed.bundle && !parsed.bundle.files && typeof parsed.bundle.html === 'string') {
+                parsed.bundle.files = { 'index.html': parsed.bundle.html };
+            }
+            const hasValidFiles =
+                parsed.bundle &&
+                parsed.bundle.files &&
+                typeof parsed.bundle.files === 'object' &&
+                Object.keys(parsed.bundle.files).length > 0;
+
+            if (!parsed.bundle || !parsed.bundle.manifest || !parsed.bundle.manifest.id || !hasValidFiles) {
                 return { bundle: null as any, isValid: false, error: 'Estructura de paquete inválida o manifiesto corrupto.' };
             }
 

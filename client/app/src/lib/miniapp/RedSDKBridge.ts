@@ -40,12 +40,37 @@ export class RedSDKBridge {
     private meshSubscriptions: Map<string, boolean> = new Map();
     private storagePrefix: string;
     private unsubscribeMeshRouter: (() => void) | null = null;
+    private onTitleChange?: (title: string) => void;
 
-    constructor(manifest: RedAppManifest, context: HostContext, iframeWindow?: Window | null) {
+    constructor(
+        manifest: RedAppManifest,
+        context: HostContext,
+        iframeWindow?: Window | null,
+        onTitleChange?: (title: string) => void
+    ) {
         this.manifest = manifest;
         this.context = context;
         this.iframeWindow = iframeWindow || null;
         this.storagePrefix = `red_app_storage_${manifest.id}_`;
+        this.onTitleChange = onTitleChange;
+    }
+
+    private getOrCreateSigningKey(): string {
+        if (typeof window === 'undefined') {
+            return `${this.context.userDid}_node_hmac_key`;
+        }
+        const existing =
+            localStorage.getItem('red_private_key') ||
+            localStorage.getItem('red_mnemonic_seed') ||
+            localStorage.getItem('red_signing_key') ||
+            localStorage.getItem('red_sdk_ephemeral_hmac_key');
+        if (existing) return existing;
+
+        const rnd = new Uint8Array(32);
+        crypto.getRandomValues(rnd);
+        const hex = Array.from(rnd).map(b => b.toString(16).padStart(2, '0')).join('');
+        localStorage.setItem('red_sdk_ephemeral_hmac_key', hex);
+        return hex;
     }
 
     public setIframeWindow(win: Window | null) {
@@ -134,9 +159,7 @@ export class RedSDKBridge {
                 this.requirePermission('identity');
                 const dataToSign: string = params?.data || '';
                 const ts = Date.now();
-                const privateKey = (typeof window !== 'undefined'
-                    ? (localStorage.getItem('red_private_key') || localStorage.getItem('red_mnemonic_seed') || localStorage.getItem('red_signing_key'))
-                    : null) || `${this.context.userDid}_vault_key`;
+                const privateKey = this.getOrCreateSigningKey();
 
                 const encoder = new TextEncoder();
                 const keyMaterial = await crypto.subtle.importKey(
@@ -155,19 +178,19 @@ export class RedSDKBridge {
                     signerDid: this.context.userDid,
                     timestamp: ts,
                     payload: dataToSign,
+                    algorithm: 'hmac-sha256',
                 };
             }
 
             case 'identity.verifySignature': {
-                const { signature, payload: sigPayload, timestamp: sigTs, signerPublicKey } = params || {};
+                const { signature, payload: sigPayload, timestamp: sigTs, signerPublicKey, signerDid } = params || {};
                 if (!signature || !sigPayload || !sigTs) return { valid: false, timestamp: Date.now() };
                 try {
                     if (signature.startsWith('ed25519_hmac_sha256:') || signature.startsWith('hmac_sha256:')) {
                         const prefix = signature.startsWith('ed25519_hmac_sha256:') ? 'ed25519_hmac_sha256:' : 'hmac_sha256:';
-                        const privateKey = (typeof window !== 'undefined'
-                            ? (localStorage.getItem('red_private_key') || localStorage.getItem('red_mnemonic_seed') || localStorage.getItem('red_signing_key'))
-                            : null) || `${this.context.userDid}_vault_key`;
+                        const privateKey = this.getOrCreateSigningKey();
                         const expectedKey = signerPublicKey || privateKey;
+                        const effectiveSignerDid = signerDid || this.context.userDid;
                         const enc = new TextEncoder();
                         const vKey = await crypto.subtle.importKey(
                             'raw',
@@ -176,12 +199,12 @@ export class RedSDKBridge {
                             false,
                             ['verify']
                         );
-                        const sigBytes = new Uint8Array(
-                            signature.slice(prefix.length).match(/.{1,2}/g)!.map((b: string) => parseInt(b, 16))
-                        );
-                        const msgBuf = enc.encode(`${this.context.userDid}:${sigTs}:${sigPayload}`);
+                        const hexPart = signature.slice(prefix.length).match(/.{1,2}/g);
+                        if (!hexPart) return { valid: false, timestamp: Date.now(), reason: 'malformed_signature' };
+                        const sigBytes = new Uint8Array(hexPart.map((b: string) => parseInt(b, 16)));
+                        const msgBuf = enc.encode(`${effectiveSignerDid}:${sigTs}:${sigPayload}`);
                         const valid = await crypto.subtle.verify('HMAC', vKey, sigBytes, msgBuf);
-                        return { valid, timestamp: Date.now() };
+                        return { valid, signerDid: effectiveSignerDid, algorithm: 'hmac-sha256', timestamp: Date.now() };
                     }
                     return { valid: false, timestamp: Date.now(), reason: 'unknown_signature_scheme' };
                 } catch {
@@ -243,10 +266,16 @@ export class RedSDKBridge {
                 };
 
             // --- 4. Almacenamiento Aislado y Cifrado ---
-            case 'storage.getItem':
+            case 'storage.getItem': {
                 this.requirePermission('storage');
                 const rawVal = localStorage.getItem(this.storagePrefix + params?.key);
-                return rawVal ? JSON.parse(rawVal) : null;
+                if (!rawVal) return null;
+                try {
+                    return JSON.parse(rawVal);
+                } catch {
+                    return rawVal;
+                }
+            }
 
             case 'storage.setItem':
                 this.requirePermission('storage');
@@ -315,6 +344,38 @@ export class RedSDKBridge {
                     }
                 } catch {}
                 return { latitude: null, longitude: null, altitude: null, accuracy: null, timestamp: Date.now() };
+
+            case 'clipboard.writeText': {
+                this.requirePermission('clipboard');
+                const textToCopy = String(params?.text ?? '');
+                if (typeof window !== 'undefined' && navigator?.clipboard?.writeText) {
+                    try {
+                        await navigator.clipboard.writeText(textToCopy);
+                        return { copied: true };
+                    } catch {}
+                }
+                if (typeof document !== 'undefined') {
+                    const ta = document.createElement('textarea');
+                    ta.value = textToCopy;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    ta.style.pointerEvents = 'none';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    return { copied: true };
+                }
+                return { copied: false };
+            }
+
+            case 'ui.setHeaderTitle': {
+                const nextTitle = String(params?.title || '').trim();
+                if (nextTitle && this.onTitleChange) {
+                    this.onTitleChange(nextTitle);
+                }
+                return { title: nextTitle || this.manifest.name };
+            }
 
             case 'ui.showToast': {
                 const message = String(params?.message || params || '');

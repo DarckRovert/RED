@@ -112,13 +112,17 @@ export class RedAppBundleEngine {
             getLocation: () => call('sensors.getLocation')
         },
 
+        clipboard: {
+            writeText: (text) => call('clipboard.writeText', { text })
+        },
+
         ui: {
             showToast: (message, type) => call('ui.showToast', { message, type }),
             setHeaderTitle: (title) => call('ui.setHeaderTitle', { title })
         }
     };
 
-    console.log("[RedSDK] Initialized inside sandbox for app:", APP_ID);
+    console.info("[RedSDK] Initialized inside sandbox for app:", APP_ID);
 })();
 `;
     }
