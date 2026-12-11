@@ -201,6 +201,7 @@ export const vsSgafFieldAppBundle: RedAppBundle = {
         <div class="export-bar">
             <button type="button" id="btn-export-json" class="btn-outline">Exportar JSON SGAF</button>
             <button type="button" id="btn-export-csv" class="btn-outline">Exportar CSV</button>
+            <button type="button" id="btn-share-csv" class="btn-outline">Compartir CSV</button>
             <button type="button" id="btn-copy-summary" class="btn-outline">Copiar Resumen</button>
             <button type="button" id="btn-ai-help" class="btn-outline">Criterio Técnico IA</button>
         </div>
@@ -570,7 +571,12 @@ body.solar .rec-title { color: var(--vs-navy); }
         notify(wasEdit ? 'Registro actualizado.' : 'Registro guardado y firmado.', 'success');
     }
 
-    function downloadFile(filename, mime, content) {
+    async function downloadFile(filename, mime, content, share) {
+        if (window.RedSDK && window.RedSDK.storage && typeof window.RedSDK.storage.exportFile === 'function') {
+            try {
+                return await window.RedSDK.storage.exportFile(filename, content, mime, Boolean(share));
+            } catch {}
+        }
         const blob = new Blob([content], { type: mime });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -580,9 +586,10 @@ body.solar .rec-title { color: var(--vs-navy); }
         a.click();
         document.body.removeChild(a);
         setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        return { saved: true, native: false, path: filename, shared: false };
     }
 
-    function exportJson() {
+    async function exportJson() {
         const proj = (el('inp-project').value.trim() || 'INV-VS-2026').replace(/[^a-zA-Z0-9_-]+/g, '_');
         const dateTag = new Date().toISOString().slice(0, 10);
         const batch = {
@@ -594,8 +601,8 @@ body.solar .rec-title { color: var(--vs-navy); }
             brigade: profile,
             records: activeRecordsList(),
         };
-        downloadFile('sgaf_red_lote_' + proj + '_' + dateTag + '.json', 'application/json;charset=utf-8', JSON.stringify(batch, null, 2));
-        notify('Lote JSON SGAF exportado.', 'success');
+        const res = await downloadFile('sgaf_red_lote_' + proj + '_' + dateTag + '.json', 'application/json;charset=utf-8', JSON.stringify(batch, null, 2), false);
+        notify(res && res.native ? ('Lote JSON guardado en ' + res.path) : 'Lote JSON SGAF exportado.', 'success');
     }
 
     function csvCell(v) {
@@ -603,7 +610,7 @@ body.solar .rec-title { color: var(--vs-navy); }
         return '"' + s + '"';
     }
 
-    function exportCsv() {
+    async function exportCsv(share) {
         const proj = (el('inp-project').value.trim() || 'INV-VS-2026').replace(/[^a-zA-Z0-9_-]+/g, '_');
         const dateTag = new Date().toISOString().slice(0, 10);
         const headers = [
@@ -618,8 +625,8 @@ body.solar .rec-title { color: var(--vs-navy); }
                 r.mode, r.owner, r.gps, r.brigadista, new Date(r.updatedAt).toISOString(), r.signature
             ].map(csvCell).join(','));
         });
-        downloadFile('sgaf_red_conteo_' + proj + '_' + dateTag + '.csv', 'text/csv;charset=utf-8', '\\uFEFF' + rows.join('\\n'));
-        notify('CSV compatible con SGAF exportado.', 'success');
+        const res = await downloadFile('sgaf_red_conteo_' + proj + '_' + dateTag + '.csv', 'text/csv;charset=utf-8', '\\uFEFF' + rows.join('\\n'), Boolean(share));
+        notify(res && res.native ? ('CSV guardado en ' + res.path) : 'CSV compatible con SGAF exportado.', 'success');
     }
 
     async function copySummary() {
@@ -662,8 +669,9 @@ body.solar .rec-title { color: var(--vs-navy); }
         el('capture-form').onsubmit = handleSave;
         el('btn-cancel-edit').onclick = cancelEdit;
         el('inp-search').oninput = renderRecords;
-        el('btn-export-json').onclick = exportJson;
-        el('btn-export-csv').onclick = exportCsv;
+        el('btn-export-json').onclick = function () { exportJson(); };
+        el('btn-export-csv').onclick = function () { exportCsv(false); };
+        el('btn-share-csv').onclick = function () { exportCsv(true); };
         el('btn-copy-summary').onclick = copySummary;
         el('btn-ai-help').onclick = askAiCriteria;
 

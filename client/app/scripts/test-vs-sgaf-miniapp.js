@@ -69,5 +69,11 @@ assert(
     'Cantidad 0 en existencias preservada sin caer a 1'
 );
 
+console.log('\n── 5. Exportación y portapapeles nativos Android (Capacitor) ──');
+assert(bridgeSrc.includes("case 'storage.exportFile':"), 'RedSDKBridge implementa storage.exportFile nativo');
+assert(bundleEngineSrc.includes('exportFile:'), 'RedAppBundleEngine expone window.RedSDK.storage.exportFile');
+assert(bridgeSrc.includes("import('@capacitor/clipboard')"), 'RedSDKBridge usa @capacitor/clipboard nativo');
+assert(sgafAppSrc.includes('id="btn-share-csv"'), 'vsSgafFieldApp incluye botón Compartir CSV');
+
 console.log(`\nResultado: ${passed} pasados, ${failed} fallidos`);
 if (failed > 0) process.exit(1);

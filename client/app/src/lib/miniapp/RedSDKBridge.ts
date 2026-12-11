@@ -297,6 +297,70 @@ export class RedSDKBridge {
                 });
                 return { success: true };
 
+            case 'storage.exportFile': {
+                this.requirePermission('storage');
+                const rawName = String(params?.filename || 'export.txt').split(/[/\\]/).pop() || 'export.txt';
+                let safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '');
+                if (!/\.(csv|json|txt)$/i.test(safeName)) {
+                    safeName = `${safeName || 'export'}.txt`;
+                }
+                const content = String(params?.content ?? '');
+                const mime = String(params?.mime || 'text/plain;charset=utf-8');
+                const shouldShare = Boolean(params?.share);
+
+                try {
+                    const { Capacitor } = await import('@capacitor/core');
+                    if (Capacitor.isNativePlatform()) {
+                        const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
+                        const docRes = await Filesystem.writeFile({
+                            path: `SGAF_Campo/${safeName}`,
+                            data: content,
+                            directory: Directory.Documents,
+                            encoding: Encoding.UTF8,
+                            recursive: true,
+                        });
+                        if (shouldShare) {
+                            const { Share } = await import('@capacitor/share');
+                            const cacheRes = await Filesystem.writeFile({
+                                path: safeName,
+                                data: content,
+                                directory: Directory.Cache,
+                                encoding: Encoding.UTF8,
+                                recursive: true,
+                            });
+                            await Share.share({
+                                title: safeName,
+                                text: 'Lote SGAF Campo — Vega y Sánchez',
+                                url: cacheRes.uri,
+                            });
+                        }
+                        return {
+                            saved: true,
+                            native: true,
+                            path: `Documents/SGAF_Campo/${safeName}`,
+                            uri: docRes.uri,
+                            shared: shouldShare,
+                        };
+                    }
+                } catch (nativeErr) {
+                    console.warn('[RedSDKBridge] storage.exportFile native fallback:', nativeErr);
+                }
+
+                if (typeof document !== 'undefined') {
+                    const blob = new Blob([content], { type: mime });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = safeName;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    return { saved: true, native: false, path: safeName, shared: false };
+                }
+                return { saved: false, native: false, path: safeName, shared: false };
+            }
+
             // --- 5. Inteligencia Artificial Offline Real (LocalAIEngine ONNX WASM) ---
             case 'ai.prompt': {
                 this.requirePermission('ai');
@@ -348,6 +412,14 @@ export class RedSDKBridge {
             case 'clipboard.writeText': {
                 this.requirePermission('clipboard');
                 const textToCopy = String(params?.text ?? '');
+                try {
+                    const { Capacitor } = await import('@capacitor/core');
+                    if (Capacitor.isNativePlatform()) {
+                        const { Clipboard } = await import('@capacitor/clipboard');
+                        await Clipboard.write({ string: textToCopy });
+                        return { copied: true, native: true };
+                    }
+                } catch {}
                 if (typeof window !== 'undefined' && navigator?.clipboard?.writeText) {
                     try {
                         await navigator.clipboard.writeText(textToCopy);
