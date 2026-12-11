@@ -95,7 +95,12 @@ export class RedAppRegistry {
     }
 
     public getAllApps(): InstalledAppEntry[] {
-        return Array.from(this.apps.values()).sort((a, b) => b.lastOpenedAt - a.lastOpenedAt);
+        return Array.from(this.apps.values()).sort((a, b) => {
+            const aCorp = a.manifest.distribution === 'corporate-vs' ? 1 : 0;
+            const bCorp = b.manifest.distribution === 'corporate-vs' ? 1 : 0;
+            if (aCorp !== bCorp) return bCorp - aCorp;
+            return b.lastOpenedAt - a.lastOpenedAt;
+        });
     }
 
     public getApp(appId: string): InstalledAppEntry | undefined {

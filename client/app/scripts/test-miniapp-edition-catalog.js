@@ -41,6 +41,7 @@ assert(typesSrc.includes('exportable?: boolean;') && typesSrc.includes("distribu
 assert(catalogSrc.includes('PUBLIC_BUILTIN_BUNDLES') && catalogSrc.includes('getActiveBuiltinBundles'), 'editionCatalog define catálogo por edición');
 assert(registrySrc.includes('if (entry.isBuiltin && !activeIds.has(id))'), 'RedAppRegistry purga builtins obsoletos al cambiar de edición');
 assert(registrySrc.includes('if (entry.manifest.exportable === false)'), 'RedAppRegistry bloquea exportAppPackage cuando exportable === false');
+assert(registrySrc.includes("a.manifest.distribution === 'corporate-vs' ? 1 : 0"), 'RedAppRegistry prioriza MiniApps corporate-vs en getAllApps()');
 assert(modalSrc.includes('entry.manifest.exportable !== false'), 'SovereignAppStoreModal oculta botones de exportación y broadcast cuando exportable === false');
 assert(fs.existsSync(path.join(CLIENT_APP, 'scripts/prepare_edition.js')), 'scripts/prepare_edition.js presente');
 assert(gitignoreSrc.includes('client/app/src/lib/miniapp/corporate/'), '.gitignore excluye client/app/src/lib/miniapp/corporate/');
