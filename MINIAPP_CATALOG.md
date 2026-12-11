@@ -11,7 +11,7 @@
 | `org.redmesh.bazaar` | **Bazaar P2P** | `market` | Mercado descentralizado y trueque P2P sobre la malla RED con soporte multirraíl. |
 | `org.redmesh.wiki` | **MeshWiki** | `utility` | Base de conocimiento colaborativa off-grid sincronizada entre nodos vecinos. |
 | `org.redmesh.battleship` | **P2P Battleship** | `games` | Juego táctico por turnos directamente sobre mensajería cifrada P2P. |
-| `org.redmesh.biocybernetic-habitat` | **Biocybernetic Habitat** | `utility` | Simulador bio-cibernético de homeostasis y resiliencia local. |
+| `org.redmesh.biocybernetic.habitat` | **Biocybernetic Habitat** | `utility` | Simulador bio-cibernético de homeostasis y resiliencia local. |
 
 ---
 

@@ -4,7 +4,7 @@
 
 ### Cambiado y Verificado (Separación de Ediciones `standard` vs Overlay Licenciado `vs` & `productFlavors` Android)
 - **Separación estricta de ediciones en tiempo de compilación (`MINIAPP_CATALOG.md`, `prepare_edition.js`, `editionCatalog.ts`):**
-  - El repositorio público `DarckRovert/RED` incluye únicamente las **4 MiniApps públicas** (`org.redmesh.bazaar`, `org.redmesh.wiki`, `org.redmesh.battleship`, `org.redmesh.biocybernetic-habitat`) y el stub vacío `corporate/index.ts` (carpeta `client/app/src/lib/miniapp/corporate/` excluida en `.gitignore` y auditada en `scripts/pre_build_check.js`).
+  - El repositorio público `DarckRovert/RED` incluye únicamente las **4 MiniApps públicas** (`org.redmesh.bazaar`, `org.redmesh.wiki`, `org.redmesh.battleship`, `org.redmesh.biocybernetic.habitat`) y el stub vacío `corporate/index.ts` (carpeta `client/app/src/lib/miniapp/corporate/` excluida en `.gitignore` y auditada en `scripts/pre_build_check.js`).
   - Las MiniApps corporativas de terceros licenciados (como la suite privada `com.vegaysanchez.*` alojada en su propio repositorio privado) ya no residen en `DarckRovert/RED`; se inyectan únicamente en builds locales licenciados mediante `npm.cmd run build:mobile:vs` / `build:apk:vs`.
   - `RedAppRegistry.ts` purga automáticamente builtins obsoletos en `localStorage` al cambiar de edición y bloquea `exportAppPackage()` cuando `manifest.exportable === false`; `SovereignAppStoreModal.tsx` oculta exportación y broadcast malla para MiniApps no exportables.
   - `RedSDKBridge.ts` generalizado con `folder` configurable (`RED_Exports` por defecto) y `shareText` sin cadenas corporativas hardcodeadas.
