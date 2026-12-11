@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased] - 2026-12-11
+
+### Añadido y Corregido (MiniApp Corporativa SGAF Campo & Build Nativo Android)
+- **Nueva MiniApp Corporativa embebida — `SGAF Campo — Vega y Sánchez` (`com.vegaysanchez.sgaf-campo`, commits `6ded4237`, `64deb662`, `976f394f`):**
+  - Implementada en `client/app/src/lib/miniapp/builtins/vsSgafFieldApp.ts` dentro del catálogo de MiniApps soberanas de RED para inventarios físicos off-grid compatibles con `VS-SGAF` (`IntelligentBookParser`).
+  - **Doble modalidad aislada (`AF` NIC 16 / `EX` NIC 2):** `handleSave()` aísla estrictamente los campos de Activo Fijo y Existencias para evitar contaminación cruzada, preserva `qty = 0` (`Number.isFinite`), alinea los estados de conservación Ross-Heidecke (`OPTIMO`, `BUENO`, `REGULAR`, `MALO`, `CHATARRA`) y añade columnas `CANTIDAD_FISICA`, `UNIDAD` y `OBSERVACIONES`.
+  - **Exportación nativa Android y CSVs separados por modo:** Nuevo método `RedSDK.storage.exportFile` (`RedSDKBridge.ts`) respaldado por `@capacitor/filesystem` (`Directory.Documents/SGAF_Campo/`) y `@capacitor/share` (Share Sheet nativo Android), junto a soporte `@capacitor/clipboard`; exportación separada `sgaf_red_AF_<proj>_<date>.csv` / `sgaf_red_EX_<proj>_<date>.csv` y lote JSON unificado `SGAF-RED-BATCH-V1`.
+  - **Correcciones del subsistema MiniApp:** Ajustes en `RedAppRegistry.ts`, `RedAppBundleEngine.ts` y `MiniAppContainerModal.tsx`.
+- **Verificación & E2E en Hardware Real (Lenovo `HA2CHKZ2`, Android 15):**
+  - `npx.cmd tsc --noEmit` (0 errores), `test-phase7-miniapps-payments.js` (**62/62**), `test-vs-sgaf-miniapp.js` (**23/23**), `check_release_integrity.js --strict` (**42/42**).
+  - APK nativo `app-release.apk` compilado localmente con JDK 21 + Android SDK 35 / NDK 27.3 + `cargo-ndk 4.1.2` (`gradlew.bat assembleRelease --no-daemon --no-parallel`), instalado en `HA2CHKZ2` y validado end-to-end contra `IntelligentBookParser` (`1` AF `2.0`, `1` EX `0.0`, Share Sheet y Clipboard nativos). *(Los artefactos oficiales `release-assets/red-v126.1.0-release.apk` y `SHA256SUMS.txt` permanecen sin modificar hasta un eventual bump formal).*
+
 ## [126.1.0-depuracion-tactica-profunda-y-resiliencia-c4isr] - 2026-11-17
 
 ### 🛠️⚡ Depuración Táctica Profunda, Resiliencia C4ISR & Soberanía Anti-Billing CI/CD (Release v126.1.0)

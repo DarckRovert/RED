@@ -35,8 +35,11 @@ cargo build --release
 # Ejecutar las 127 pruebas unitarias, KAT e integración del workspace
 cargo test --workspace
 
-# Ejecutar la verificación de integridad y SSOT (39 checks canónicos)
+# Ejecutar la verificación de integridad y SSOT (42 checks canónicos)
 node client/app/scripts/check_release_integrity.js --strict
+
+# Ejecutar pruebas del ecosistema MiniApp y SGAF Campo
+cd client/app && node scripts/test-phase7-miniapps-payments.js && node scripts/test-vs-sgaf-miniapp.js
 ```
 
 ### 3. Sincronización y Compilación Android
@@ -49,6 +52,7 @@ npx cap sync android
 cd android
 ./gradlew assembleRelease
 ```
+*(En Windows PowerShell 5.1, con JDK 21, Android SDK 35 / NDK 27+ y `cargo-ndk` configurados, usar `npm.cmd run build:mobile`, `npx.cmd cap sync android` y `.\gradlew.bat assembleRelease --no-daemon --no-parallel`).*
 
 ### 4. Instalación en Dispositivos Físicos mediante ADB
 ```bash

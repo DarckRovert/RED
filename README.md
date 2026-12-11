@@ -68,6 +68,7 @@ En situaciones de emergencia o denegación de red, las aplicaciones tradicionale
 | **Criptografía** | Clásica (vulnerable a computación cuántica) | **Híbrida Post-Cuántica: ML-KEM-768 (FIPS 203) + ECDH P-256 + AES-256-GCM** |
 | **Audio Táctico** | Códecs pesados (WebM/AAC 32-64 kbps) | **LowBitrateVocoder DSP (8kHz IMA-ADPCM 1.6–3.2 kbps, -97.9% compresión)** |
 | **Cero Datos Ficticios** | Simulación en modo demo | **0% Datos Hardcodeados / 100% Funcionalidad Real Verificada en Hardware** |
+| **MiniApps Soberanas (RedSDK)** | Sin extensibilidad local | **Sandbox `RedSDK` con MiniApp `SGAF Campo — Vega y Sánchez` (`NIC 16` / `NIC 2` off-grid y exportación nativa Android)** |
 
 ---
 
