@@ -75,5 +75,16 @@ assert(bundleEngineSrc.includes('exportFile:'), 'RedAppBundleEngine expone windo
 assert(bridgeSrc.includes("import('@capacitor/clipboard')"), 'RedSDKBridge usa @capacitor/clipboard nativo');
 assert(sgafAppSrc.includes('id="btn-share-csv"'), 'vsSgafFieldApp incluye botón Compartir CSV');
 
+console.log('\n── 6. Aislamiento AF/EX y separación CSV por modo ──');
+assert(
+    sgafAppSrc.includes("const isAf = currentMode === 'AF';") && sgafAppSrc.includes("brand: isAf ? el('inp-brand').value.trim() : '',"),
+    'handleSave aísla campos AF vs EX sin contaminación cruzada'
+);
+assert(
+    sgafAppSrc.includes('const modeList = activeRecordsList().filter(function (r) { return r.mode === currentMode; });')
+    && sgafAppSrc.includes("'sgaf_red_' + currentMode + '_'"),
+    'exportCsv filtra por modo activo y genera archivo separado sgaf_red_AF/EX'
+);
+
 console.log(`\nResultado: ${passed} pasados, ${failed} fallidos`);
 if (failed > 0) process.exit(1);

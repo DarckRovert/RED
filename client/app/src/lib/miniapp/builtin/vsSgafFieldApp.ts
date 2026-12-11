@@ -518,22 +518,23 @@ body.solar .rec-title { color: var(--vs-navy); }
         const id = editingId || (code + '_' + now.toString(36) + '_' + Math.random().toString(16).slice(2, 6));
         const rawQty = parseFloat(el('inp-qty').value);
         const safeQty = Number.isFinite(rawQty) && rawQty >= 0 ? rawQty : 1;
+        const isAf = currentMode === 'AF';
         const rec = {
             id: id,
             project: el('inp-project').value.trim() || 'INV-VS-2026',
             mode: currentMode,
             code: code,
             description: desc,
-            brand: el('inp-brand').value.trim(),
-            model: el('inp-model').value.trim(),
-            serial: el('inp-serial').value.trim(),
-            state: el('sel-af-state').value,
-            owner: el('inp-owner').value.trim(),
-            qty: currentMode === 'EX' ? safeQty : 1,
-            unit: el('sel-unit').value,
-            condition: el('sel-ex-cond').value,
-            lot: el('inp-lot').value.trim(),
-            expiry: el('inp-exp').value,
+            brand: isAf ? el('inp-brand').value.trim() : '',
+            model: isAf ? el('inp-model').value.trim() : '',
+            serial: isAf ? el('inp-serial').value.trim() : '',
+            state: isAf ? el('sel-af-state').value : '',
+            owner: isAf ? el('inp-owner').value.trim() : '',
+            qty: isAf ? 1 : safeQty,
+            unit: isAf ? 'UND' : el('sel-unit').value,
+            condition: isAf ? '' : el('sel-ex-cond').value,
+            lot: isAf ? '' : el('inp-lot').value.trim(),
+            expiry: isAf ? '' : el('inp-exp').value,
             location: loc,
             gps: el('inp-gps').value.trim(),
             obs: el('inp-obs').value.trim(),
@@ -562,8 +563,13 @@ body.solar .rec-title { color: var(--vs-navy); }
         const wasEdit = Boolean(editingId);
         cancelEdit();
         el('inp-desc').value = '';
-        el('inp-serial').value = '';
         el('inp-obs').value = '';
+        if (isAf) {
+            el('inp-serial').value = '';
+        } else {
+            el('inp-lot').value = '';
+            el('inp-exp').value = '';
+        }
         if (!wasEdit && !keepCode) {
             el('inp-code').value = nextCode(code);
         }
@@ -611,6 +617,11 @@ body.solar .rec-title { color: var(--vs-navy); }
     }
 
     async function exportCsv(share) {
+        const modeList = activeRecordsList().filter(function (r) { return r.mode === currentMode; });
+        if (modeList.length === 0) {
+            notify('No hay registros de ' + (currentMode === 'AF' ? 'Activos Fijos' : 'Existencias') + ' para exportar.', 'warning');
+            return;
+        }
         const proj = (el('inp-project').value.trim() || 'INV-VS-2026').replace(/[^a-zA-Z0-9_-]+/g, '_');
         const dateTag = new Date().toISOString().slice(0, 10);
         const headers = [
@@ -618,15 +629,15 @@ body.solar .rec-title { color: var(--vs-navy); }
             'CANTIDAD_FISICA', 'UNIDAD', 'LOTE', 'VENCIMIENTO', 'OBSERVACIONES', 'MODO', 'RESPONSABLE', 'GPS', 'BRIGADISTA', 'TIMESTAMP', 'FIRMA'
         ];
         const rows = [headers.join(',')];
-        activeRecordsList().forEach(function (r) {
+        modeList.forEach(function (r) {
             rows.push([
                 r.code, r.description, r.brand, r.model, r.serial, r.location,
                 r.mode === 'AF' ? r.state : r.condition, r.qty, r.unit, r.lot, r.expiry, r.obs,
                 r.mode, r.owner, r.gps, r.brigadista, new Date(r.updatedAt).toISOString(), r.signature
             ].map(csvCell).join(','));
         });
-        const res = await downloadFile('sgaf_red_conteo_' + proj + '_' + dateTag + '.csv', 'text/csv;charset=utf-8', '\\uFEFF' + rows.join('\\n'), Boolean(share));
-        notify(res && res.native ? ('CSV guardado en ' + res.path) : 'CSV compatible con SGAF exportado.', 'success');
+        const res = await downloadFile('sgaf_red_' + currentMode + '_' + proj + '_' + dateTag + '.csv', 'text/csv;charset=utf-8', '\\uFEFF' + rows.join('\\n'), Boolean(share));
+        notify(res && res.native ? ('CSV ' + currentMode + ' (' + modeList.length + ' reg.) guardado en ' + res.path) : ('CSV ' + currentMode + ' compatible con SGAF exportado.'), 'success');
     }
 
     async function copySummary() {
