@@ -13,6 +13,7 @@ export type RedPermissionScope =
     | 'storage'         // Access isolated, encrypted persistent storage (Key-Value)
     | 'ai'              // Query local quantized offline neural AI models
     | 'sensors'         // Read GPS coordinates, barometer, and device orientation
+    | 'camera'          // Capture compressed photos or scan barcodes/QR codes via parent bridge
     | 'clipboard';      // Read/write text to system clipboard
 
 export type RedAppCategory = 'market' | 'utility' | 'emergency' | 'games' | 'media' | 'social';

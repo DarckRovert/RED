@@ -442,6 +442,39 @@ export class RedSDKBridge {
                 return { copied: false };
             }
 
+            case 'media.capturePhoto': {
+                this.requirePermission('camera');
+                return await this.captureCompressedPhoto(Number(params?.maxDim || 1280), Number(params?.quality || 0.78));
+            }
+
+            case 'media.scanBarcode': {
+                this.requirePermission('camera');
+                const Detector = (typeof window !== 'undefined' ? (window as any).BarcodeDetector : undefined);
+                if (!Detector) {
+                    return { supported: false, rawValue: null, format: null };
+                }
+                const photo = await this.captureCompressedPhoto(1600, 0.88);
+                if (photo.cancelled || !photo.dataUrl) {
+                    return { supported: true, cancelled: true, rawValue: null, format: null };
+                }
+                try {
+                    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+                        const el = new Image();
+                        el.onload = () => resolve(el);
+                        el.onerror = () => reject(new Error('No se pudo decodificar la imagen capturada.'));
+                        el.src = photo.dataUrl!;
+                    });
+                    const detector = new Detector({ formats: ['qr_code', 'code_128', 'code_39', 'ean_13', 'ean_8', 'data_matrix'] });
+                    const codes = await detector.detect(img);
+                    if (codes && codes.length > 0) {
+                        return { supported: true, cancelled: false, rawValue: String(codes[0].rawValue || ''), format: String(codes[0].format || '') };
+                    }
+                    return { supported: true, cancelled: false, rawValue: null, format: null };
+                } catch {
+                    return { supported: false, rawValue: null, format: null };
+                }
+            }
+
             case 'ui.setHeaderTitle': {
                 const nextTitle = String(params?.title || '').trim();
                 if (nextTitle && this.onTitleChange) {
@@ -465,6 +498,82 @@ export class RedSDKBridge {
             default:
                 throw new Error(`Método no soportado: ${method}`);
         }
+    }
+
+    private async captureCompressedPhoto(
+        maxDim = 1280,
+        quality = 0.78
+    ): Promise<{ cancelled: boolean; dataUrl?: string; sha256?: string; width?: number; height?: number; bytes?: number }> {
+        if (typeof document === 'undefined') {
+            return { cancelled: true };
+        }
+        const file = await new Promise<File | null>((resolve) => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'image/*';
+            input.setAttribute('capture', 'environment');
+            input.style.position = 'fixed';
+            input.style.opacity = '0';
+            input.style.pointerEvents = 'none';
+            let settled = false;
+            const cleanup = (picked: File | null) => {
+                if (settled) return;
+                settled = true;
+                input.remove();
+                resolve(picked);
+            };
+            input.onchange = () => cleanup(input.files?.[0] || null);
+            window.addEventListener('focus', () => setTimeout(() => cleanup(input.files?.[0] || null), 400), { once: true });
+            document.body.appendChild(input);
+            input.click();
+        });
+        if (!file) {
+            return { cancelled: true };
+        }
+
+        const rawDataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('No se pudo leer la fotografía capturada.'));
+            reader.readAsDataURL(file);
+        });
+
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('Formato de imagen no válido.'));
+            el.src = rawDataUrl;
+        });
+
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+        const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+            return { cancelled: false, dataUrl: rawDataUrl, width: w, height: h, bytes: file.size };
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const compressedUrl = canvas.toDataURL('image/jpeg', Math.min(0.95, Math.max(0.4, quality)));
+        const b64 = compressedUrl.split(',')[1] || '';
+        const binStr = atob(b64);
+        const bytesArr = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytesArr[i] = binStr.charCodeAt(i);
+        let shaHex = '';
+        if (typeof crypto !== 'undefined' && crypto.subtle) {
+            const digest = await crypto.subtle.digest('SHA-256', bytesArr);
+            shaHex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        }
+        return {
+            cancelled: false,
+            dataUrl: compressedUrl,
+            sha256: shaHex,
+            width: w,
+            height: h,
+            bytes: bytesArr.length,
+        };
     }
 
     private requirePermission(scope: RedPermissionScope) {

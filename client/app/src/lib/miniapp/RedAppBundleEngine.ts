@@ -113,6 +113,11 @@ export class RedAppBundleEngine {
             getLocation: () => call('sensors.getLocation')
         },
 
+        media: {
+            capturePhoto: (options) => call('media.capturePhoto', options),
+            scanBarcode: (options) => call('media.scanBarcode', options)
+        },
+
         clipboard: {
             writeText: (text) => call('clipboard.writeText', { text })
         },

@@ -1,5 +1,14 @@
 # Changelog
 
+## [126.2.0] - 2026-12-12
+
+### Añadido y Mejorado (`RedSDK.media` + Gobernanza SemVer Automatizada)
+- **Automatización SemVer (`client/app/scripts/bump_version.js`):** Script maestro de sincronización de versión (`126.2.0`, `versionCode 126200`) sobre `version.ts`, `package.json`, `package-lock.json`, `build.gradle`, todos los `Cargo.toml`/`Cargo.lock`, `LegalAgreementManager.ts`, documentos legales y espejos web de 3 destinos (`release_notes_v126.2.0.md` generado).
+- **Nuevas Capacidades Genéricas de Media en `RedSDK` (`RedSDKTypes.ts`, `RedAppBundleEngine.ts`, `RedSDKBridge.ts`):**
+  - Nuevo permiso `'camera'` y API `RedSDK.media.capturePhoto` (captura desde cámara o selector de archivos en el contexto padre con redimensión JPEG ≤ 1280 px y hash criptográfico SHA-256).
+  - Nueva API `RedSDK.media.scanBarcode` respaldada por `BarcodeDetector` nativo con degradación controlada.
+- **Integridad de Release:** APK estándar `red-v126.2.0-release.apk` compilado y sincronizado en `release-assets/` y `SHA256SUMS.txt` (`check_release_integrity.js --strict`: **41/41** pasados, `0` errores, `0` advertencias).
+
 ## [Unreleased] - 2026-12-11
 
 ### Cambiado y Verificado (Separación de Ediciones `standard` vs Overlay Licenciado `vs` & `productFlavors` Android)

@@ -22,5 +22,5 @@
   - Genera un stub vacío en `client/app/src/lib/miniapp/corporate/index.ts` (excluido de Git).
 - **`vs` (Edición Licenciada Corporativa — `f.red.app.vs`):**
   - Inyecta en tiempo de build las Mini-Apps privadas autorizadas desde un directorio externo (`RED_CORPORATE_OVERLAY_DIR` / `--source`) al compilar `build:mobile:vs` y `build:apk:vs`, generando dinámicamente `android/app/src/vs/res/values/strings.xml` (gitignored).
-  - `RedAppRegistry.getAllApps()` prioriza las Mini-Apps del overlay licenciado al inicio de la tienda, mientras `RedSDK.storage.exportFile(filename, content, mime, share, folder)` permite especificar la subcarpeta de destino en `Documents/` (`RED_Exports` por defecto).
+  - `RedAppRegistry.getAllApps()` prioriza las Mini-Apps del overlay licenciado al inicio de la tienda, mientras `RedSDK.storage.exportFile(filename, content, mime, share, folder)` permite especificar la subcarpeta de destino en `Documents/` (`RED_Exports` por defecto) y `RedSDK.media` (`capturePhoto` con hash SHA-256 y `scanBarcode` bajo permiso `'camera'`) habilita captura multimedia y lectura de códigos de barras/QR desde el contexto padre.
   - Mantiene interoperabilidad total con la red P2P de RED, con `applicationId` separado (`.vs`) para evitar sobrescrituras desde tiendas públicas y bloqueo `exportable: false` en Mini-Apps corporativas.
