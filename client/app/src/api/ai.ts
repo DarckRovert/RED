@@ -78,7 +78,7 @@ export async function queryAICopilot(
                 {
                     temperature: 0.2,
                     max_tokens: options?.maxTokens ?? 420,
-                    timeoutMs: 4500,
+                    timeoutMs: 25000,
                 }
             );
             if (sovReply && sovReply.trim()) {
@@ -189,7 +189,7 @@ export async function summarizeChannelAI(channelId: string, messages: any[]): Pr
                 { role: 'system', content: 'Resume los mensajes del canal en 3 a 5 viñetas claras y directas en español.' },
                 { role: 'user', content: joined },
             ],
-            { temperature: 0.2, max_tokens: 320, timeoutMs: 4500 }
+            { temperature: 0.2, max_tokens: 320, timeoutMs: 25000 }
         );
         if (reply) {
             const bullets = reply.split(/\r?\n/).map(s => s.replace(/^[-*•]\s*/, '').trim()).filter(Boolean);
@@ -233,7 +233,7 @@ export async function translateTextAI(text: string, targetLang: string): Promise
                 { role: 'system', content: `Traduce con precisión técnica al idioma "${targetLang}". Devuelve únicamente el texto traducido.` },
                 { role: 'user', content: text },
             ],
-            { temperature: 0.1, max_tokens: 280, timeoutMs: 4500 }
+            { temperature: 0.1, max_tokens: 280, timeoutMs: 25000 }
         );
         if (reply) {
             return {

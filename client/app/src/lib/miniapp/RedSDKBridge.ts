@@ -397,6 +397,8 @@ export class RedSDKBridge {
                 this.requirePermission('ai');
                 const { ModelManager } = await import('../ai/modelManager');
                 const { RED_EDITION } = await import('./editionCatalog');
+                await ModelManager.discoverExternalGgufModels().catch(() => 0);
+                const mem = await ModelManager.getDeviceMemoryStatus();
                 const sovereign = ModelManager.getSovereignEndpoint();
                 const activeModel = ModelManager.getActiveModel();
                 return {
@@ -405,6 +407,9 @@ export class RedSDKBridge {
                     sovereignModel: sovereign?.modelName || null,
                     activeLocalModel: activeModel?.name || null,
                     activeLocalDownloaded: Boolean(activeModel?.isDownloaded),
+                    totalRamMb: mem.totalRamMb,
+                    availRamMb: mem.availRamMb,
+                    externalGgufCount: mem.externalGgufFiles.length,
                 };
             }
 

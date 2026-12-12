@@ -78,6 +78,29 @@ export const AICopilotModal: React.FC = () => {
     const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
     const [isListening, setIsListening] = useState(false);
     const recognitionRef = useRef<any>(null);
+    const [isQrScanning, setIsQrScanning] = useState(false);
+
+    const stopQrScan = async () => {
+        if (typeof document !== "undefined") {
+            document.documentElement.classList.remove("scanner-active");
+            document.body.classList.remove("scanner-active");
+        }
+        setIsQrScanning(false);
+        try {
+            const { Capacitor } = await import("@capacitor/core");
+            if (Capacitor.isNativePlatform()) {
+                const { BarcodeScanner } = await import("@capacitor-community/barcode-scanner");
+                await BarcodeScanner.showBackground().catch(() => {});
+                await BarcodeScanner.stopScan().catch(() => {});
+            }
+        } catch {}
+    };
+
+    useEffect(() => {
+        return () => {
+            stopQrScan();
+        };
+    }, []);
 
     // Registro LIFO de retroceso físico / Esc
     useEffect(() => {
@@ -275,18 +298,65 @@ export const AICopilotModal: React.FC = () => {
         toast.info("⚪ Retornando a Inferencia Local WASM");
     };
 
-    const handleQrPairSovereign = () => {
-        const raw = typeof window !== "undefined"
-            ? window.prompt('Pega el JSON QR de emparejamiento (ej. {"url":"http://192.168.1.50:7860/v1","model":"gravity-enterprise","api_key":"..."})')
-            : null;
+    const handleQrPairSovereign = async () => {
+        let raw: string | null = null;
+        try {
+            const { Capacitor } = await import("@capacitor/core");
+            if (Capacitor.isNativePlatform()) {
+                const { BarcodeScanner } = await import("@capacitor-community/barcode-scanner");
+                const perm = await BarcodeScanner.checkPermission({ force: true });
+                if (perm.granted) {
+                    await BarcodeScanner.hideBackground();
+                    if (typeof document !== "undefined") {
+                        document.documentElement.classList.add("scanner-active");
+                        document.body.classList.add("scanner-active");
+                    }
+                    setIsQrScanning(true);
+                    try {
+                        const scanRes = await BarcodeScanner.startScan();
+                        if (scanRes.hasContent && scanRes.content) {
+                            raw = scanRes.content.trim();
+                        }
+                    } finally {
+                        await stopQrScan();
+                    }
+                } else {
+                    toast.warning("Permiso de cámara denegado; puedes pegar el JSON QR manualmente.");
+                }
+            }
+        } catch (scanErr: any) {
+            await stopQrScan();
+            console.warn("[AICopilotModal] Error escáner QR:", scanErr);
+        }
+
+        if (!raw && typeof window !== "undefined") {
+            raw = window.prompt('Pega el JSON QR de emparejamiento (ej. {"url":"http://192.168.1.50:7860/v1","model":"gravity-enterprise","api_key":"..."})');
+        }
         if (!raw) return;
+
         const res = ModelManager.applyPairingQrPayload(raw);
         if (res.ok && res.endpoint) {
             setSovereignUrlInput(res.endpoint.url);
             setSovereignModelInput(res.endpoint.modelName);
             setSovereignApiKeyInput(res.endpoint.apiKey || "");
             setSovereignConfig(res.endpoint);
-            toast.success(`📷 Servidor IA enlazado (${res.endpoint.modelName})`);
+            toast.info(`📷 QR leído (${res.endpoint.modelName}). Verificando conexión...`);
+            setSovereignTesting(true);
+            try {
+                const testRes = await ModelManager.testSovereignEndpoint(
+                    res.endpoint.url,
+                    res.endpoint.modelName,
+                    res.endpoint.apiKey
+                );
+                setSovereignTestStatus(testRes);
+                if (testRes.ok) {
+                    toast.success(`⚡ Servidor IA enlazado (${testRes.latencyMs}ms)`);
+                } else {
+                    toast.warning(`QR guardado, pero el host no respondió: ${testRes.message}`);
+                }
+            } finally {
+                setSovereignTesting(false);
+            }
         } else {
             toast.error(res.error || "Payload QR inválido");
         }
@@ -1774,6 +1844,25 @@ export const AICopilotModal: React.FC = () => {
                             })}
                         </div>
                     </div>
+                </div>
+            )}
+            {isQrScanning && (
+                <div style={{
+                    position: "fixed", inset: 0, zIndex: 9999,
+                    display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center",
+                    paddingBottom: "48px", pointerEvents: "auto", background: "transparent"
+                }}>
+                    <button
+                        onClick={() => stopQrScan()}
+                        style={{
+                            padding: "12px 24px", borderRadius: "12px",
+                            background: "rgba(220, 38, 38, 0.92)", border: "1px solid #FCA5A5",
+                            color: "#FFFFFF", fontWeight: 800, fontSize: "0.95rem", cursor: "pointer",
+                            boxShadow: "0 8px 24px rgba(0,0,0,0.45)"
+                        }}
+                    >
+                        Cancelar escaneo QR
+                    </button>
                 </div>
             )}
         </div>

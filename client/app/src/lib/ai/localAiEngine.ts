@@ -321,6 +321,23 @@ class LocalAIEngineClass {
                 headers['Authorization'] = `Bearer ${sovereign.apiKey}`;
             }
 
+            if (isV1) {
+                try {
+                    const preHeaders: Record<string, string> = {};
+                    if (sovereign.apiKey) preHeaders['Authorization'] = `Bearer ${sovereign.apiKey}`;
+                    const probe = await fetch(`${cleanUrl}/models`, {
+                        method: 'GET',
+                        headers: preHeaders,
+                        signal: AbortSignal.timeout(1800)
+                    });
+                    if (probe.status >= 500) {
+                        return null;
+                    }
+                } catch {
+                    return null;
+                }
+            }
+
             const body = isV1 ? {
                 model: sovereign.modelName || 'default',
                 messages,
@@ -336,7 +353,7 @@ class LocalAIEngineClass {
                 }
             };
 
-            const timeoutMs = options.timeoutMs ?? 12000;
+            const timeoutMs = options.timeoutMs ?? 25000;
             const resp = await fetch(targetUrl, {
                 method: 'POST',
                 headers,

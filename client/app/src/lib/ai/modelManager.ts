@@ -1298,18 +1298,34 @@ class ModelManagerClass {
     }
 
     /** Consulta RAM disponible real vía Capacitor RedNode o navigator.deviceMemory. */
-    public async getDeviceMemoryStatus(): Promise<{ totalRamMb: number; availRamMb: number; lowMemory: boolean; modelsDir?: string }> {
+    public async getDeviceMemoryStatus(): Promise<{
+        totalRamMb: number;
+        availRamMb: number;
+        lowMemory: boolean;
+        modelsDir?: string;
+        externalGgufFiles: Array<{ name: string; path: string; sizeBytes: number }>;
+    }> {
         try {
             const { Capacitor, registerPlugin } = await import('@capacitor/core');
             if (Capacitor.isNativePlatform()) {
                 const RedNode = registerPlugin<any>('RedNode');
                 if (typeof RedNode?.getDeviceMemoryInfo === 'function') {
                     const info = await RedNode.getDeviceMemoryInfo();
+                    const extFiles = Array.isArray(info?.externalGgufFiles)
+                        ? info.externalGgufFiles
+                            .filter((f: any) => f && f.name && f.path)
+                            .map((f: any) => ({
+                                name: String(f.name),
+                                path: String(f.path),
+                                sizeBytes: Number(f.sizeBytes || 0),
+                            }))
+                        : [];
                     return {
                         totalRamMb: Number(info?.totalRamMb || 4096),
                         availRamMb: Number(info?.availRamMb || 1500),
                         lowMemory: Boolean(info?.lowMemory),
                         modelsDir: String(info?.modelsDir || ''),
+                        externalGgufFiles: extFiles,
                     };
                 }
             }
@@ -1319,7 +1335,41 @@ class ModelManagerClass {
             totalRamMb: devMemGb * 1024,
             availRamMb: Math.round(devMemGb * 1024 * 0.45),
             lowMemory: false,
+            externalGgufFiles: [],
         };
+    }
+
+    /** Descubre archivos .gguf copiados vía USB en Android/data/<id>/files/models/ y los registra. */
+    public async discoverExternalGgufModels(): Promise<number> {
+        const mem = await this.getDeviceMemoryStatus();
+        let added = 0;
+        for (const f of mem.externalGgufFiles) {
+            const slug = f.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
+            const id = `ext-${slug}`;
+            if (!this.models.has(id)) {
+                const sizeMb = Math.max(1, Math.round(f.sizeBytes / (1024 * 1024)));
+                this.models.set(id, {
+                    id,
+                    name: f.name.replace(/\.gguf$/i, ''),
+                    description: 'Modelo GGUF externo cargado desde almacenamiento corporativo.',
+                    parameterCount: 'Externo',
+                    fileSizeMb: sizeMb,
+                    expectedSizeBytes: f.sizeBytes,
+                    hfModelId: 'external-usb',
+                    downloadUrl: '',
+                    fileName: f.name,
+                    tokenizerUrl: '',
+                    tokenizerFileName: '',
+                    recommendedMinRamMb: sizeMb >= 2000 ? 6000 : 3000,
+                    isDownloaded: true,
+                    downloadProgress: 100,
+                    localPath: f.path,
+                });
+                added++;
+            }
+        }
+        if (added > 0) this.notify();
+        return added;
     }
 
     /** Guarda OOM: impide cargar modelos >2 GB si el dispositivo no tiene >=6 GB totales y margen libre. */
