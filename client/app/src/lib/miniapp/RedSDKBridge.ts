@@ -507,36 +507,75 @@ export class RedSDKBridge {
         if (typeof document === 'undefined') {
             return { cancelled: true };
         }
-        const file = await new Promise<File | null>((resolve) => {
-            const input = document.createElement('input');
-            input.type = 'file';
-            input.accept = 'image/*';
-            input.setAttribute('capture', 'environment');
-            input.style.position = 'fixed';
-            input.style.opacity = '0';
-            input.style.pointerEvents = 'none';
-            let settled = false;
-            const cleanup = (picked: File | null) => {
-                if (settled) return;
-                settled = true;
-                input.remove();
-                resolve(picked);
-            };
-            input.onchange = () => cleanup(input.files?.[0] || null);
-            window.addEventListener('focus', () => setTimeout(() => cleanup(input.files?.[0] || null), 400), { once: true });
-            document.body.appendChild(input);
-            input.click();
-        });
-        if (!file) {
-            return { cancelled: true };
+        const clampedQuality = Math.min(0.95, Math.max(0.4, quality));
+        let rawDataUrl = '';
+        let fallbackSize = 0;
+
+        try {
+            const { Capacitor } = await import('@capacitor/core');
+            if (Capacitor.isNativePlatform()) {
+                const { Camera, CameraResultType, CameraSource } = await import('@capacitor/camera');
+                const capPhoto = await Camera.getPhoto({
+                    resultType: CameraResultType.DataUrl,
+                    source: CameraSource.Prompt,
+                    quality: Math.round(clampedQuality * 100),
+                    width: maxDim,
+                    correctOrientation: true,
+                });
+                if (!capPhoto?.dataUrl) {
+                    return { cancelled: true };
+                }
+                rawDataUrl = capPhoto.dataUrl;
+            }
+        } catch (capErr: any) {
+            const msg = String(capErr?.message || capErr || '').toLowerCase();
+            if (msg.includes('cancel') || msg.includes('user cancelled')) {
+                return { cancelled: true };
+            }
+            console.warn('[RedSDKBridge] Camera plugin fallback a input web:', capErr);
         }
 
-        const rawDataUrl = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result || ''));
-            reader.onerror = () => reject(new Error('No se pudo leer la fotografía capturada.'));
-            reader.readAsDataURL(file);
-        });
+        if (!rawDataUrl) {
+            const file = await new Promise<File | null>((resolve) => {
+                const input = document.createElement('input');
+                input.type = 'file';
+                input.accept = 'image/*';
+                input.setAttribute('capture', 'environment');
+                input.style.position = 'fixed';
+                input.style.opacity = '0';
+                input.style.pointerEvents = 'none';
+                let settled = false;
+                let focusTimer: ReturnType<typeof setTimeout> | null = null;
+                const cleanup = (picked: File | null) => {
+                    if (settled) return;
+                    settled = true;
+                    if (focusTimer) clearTimeout(focusTimer);
+                    input.remove();
+                    resolve(picked);
+                };
+                input.onchange = () => cleanup(input.files?.[0] || null);
+                input.addEventListener('cancel', () => cleanup(null), { once: true });
+                window.addEventListener(
+                    'focus',
+                    () => {
+                        focusTimer = setTimeout(() => cleanup(input.files?.[0] || null), 1800);
+                    },
+                    { once: true }
+                );
+                document.body.appendChild(input);
+                input.click();
+            });
+            if (!file) {
+                return { cancelled: true };
+            }
+            fallbackSize = file.size;
+            rawDataUrl = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result || ''));
+                reader.onerror = () => reject(new Error('No se pudo leer la fotografía capturada.'));
+                reader.readAsDataURL(file);
+            });
+        }
 
         const img = await new Promise<HTMLImageElement>((resolve, reject) => {
             const el = new Image();
@@ -552,12 +591,11 @@ export class RedSDKBridge {
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            return { cancelled: false, dataUrl: rawDataUrl, width: w, height: h, bytes: file.size };
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        const compressedUrl = canvas.toDataURL('image/jpeg', Math.min(0.95, Math.max(0.4, quality)));
-        const b64 = compressedUrl.split(',')[1] || '';
+        const outDataUrl = ctx
+            ? (ctx.drawImage(img, 0, 0, w, h), canvas.toDataURL('image/jpeg', clampedQuality))
+            : rawDataUrl;
+
+        const b64 = outDataUrl.split(',')[1] || '';
         const binStr = atob(b64);
         const bytesArr = new Uint8Array(binStr.length);
         for (let i = 0; i < binStr.length; i++) bytesArr[i] = binStr.charCodeAt(i);
@@ -568,11 +606,11 @@ export class RedSDKBridge {
         }
         return {
             cancelled: false,
-            dataUrl: compressedUrl,
+            dataUrl: outDataUrl,
             sha256: shaHex,
             width: w,
             height: h,
-            bytes: bytesArr.length,
+            bytes: bytesArr.length || fallbackSize,
         };
     }
 
