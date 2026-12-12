@@ -13,8 +13,12 @@ import { biocyberneticHabitatAppBundle } from './builtin/biocyberneticHabitatApp
 import {
     CORPORATE_EDITION_ID,
     CORPORATE_EDITION_META,
+    CORPORATE_ALLOW_PUBLIC_OTA,
+    CORPORATE_AI_SYSTEM_PROMPT,
+    CORPORATE_RAG_FRAGMENTS,
     CORPORATE_MINIAPP_BUNDLES,
     type CorporateEditionMeta,
+    type CorporateRagFragment,
 } from './corporate';
 
 export type RedEditionId = 'public' | 'vs';
@@ -33,6 +37,19 @@ export const PUBLIC_BUILTIN_BUNDLES: RedAppBundle[] = [
     p2pBattleshipAppBundle,
     biocyberneticHabitatAppBundle,
 ];
+
+export const ALLOW_PUBLIC_OTA: boolean =
+    RED_EDITION === 'vs' ? Boolean(CORPORATE_ALLOW_PUBLIC_OTA) : true;
+
+export function getCorporateAiSystemPrompt(): string | null {
+    return RED_EDITION === 'vs' ? CORPORATE_AI_SYSTEM_PROMPT : null;
+}
+
+export function getCorporateRagFragments(): CorporateRagFragment[] {
+    return RED_EDITION === 'vs' && Array.isArray(CORPORATE_RAG_FRAGMENTS)
+        ? CORPORATE_RAG_FRAGMENTS
+        : [];
+}
 
 export function getActiveEditionMeta(): CorporateEditionMeta | null {
     if (RED_EDITION !== 'vs') return null;

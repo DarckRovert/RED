@@ -6,6 +6,7 @@
 
 import { registerPlugin, Capacitor } from '@capacitor/core';
 import { RED_VERSION, RED_APK_NAME, RED_APK_SHA256 } from './version';
+import { ALLOW_PUBLIC_OTA } from './miniapp/editionCatalog';
 
 const RedNode = registerPlugin<any>('RedNode');
 
@@ -59,6 +60,20 @@ export class UpdateManager {
      * Retorna detalles de la release, changelog y enlace directo al binario APK.
      */
     public static async checkForUpdates(forceRefresh = false): Promise<UpdateInfo> {
+        if (!ALLOW_PUBLIC_OTA) {
+            const internalInfo: UpdateInfo = {
+                hasUpdate: false,
+                currentVersion: RED_VERSION,
+                latestVersion: RED_VERSION,
+                releaseName: `Edición Corporativa Interna v${RED_VERSION}`,
+                releaseNotes: 'Actualización OTA pública deshabilitada: esta edición se actualiza exclusivamente mediante paquete APK interno o USB verificado por SHA-256.',
+                publishedAt: new Date().toISOString(),
+                apkUrl: '',
+                apkSize: 0,
+            };
+            this.cachedUpdateInfo = internalInfo;
+            return internalInfo;
+        }
         const now = Date.now();
         if (!forceRefresh && this.cachedUpdateInfo && (now - this.lastCheckTimestamp < 30_000)) {
             return this.cachedUpdateInfo;

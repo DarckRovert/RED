@@ -5,6 +5,15 @@ import { fetchWithFallback, getStored, setStored, STORAGE_KEYS } from './core';
 import { RedAPI } from './client';
 import { GuardianEngine, LocalAIEngine } from '../lib/ai';
 import { ModelManager } from '../lib/ai/modelManager';
+import { getCorporateAiSystemPrompt } from '../lib/miniapp/editionCatalog';
+
+export interface CopilotQueryOptions {
+    taskType?: string;
+    systemPrompt?: string;
+    structuredJson?: boolean;
+    maxTokens?: number;
+    allowHiveDelegation?: boolean;
+}
 
 /** Estado actual del motor Guardian IA */
 export async function getGuardianStatus(): Promise<GuardianStatus> {
@@ -44,8 +53,45 @@ export async function reportContent(report: {
     });
 }
 
-/** Consultar Copiloto IA de Emergencia y Diálogo (Híbrido: Rust Candle GGUF nativo / ONNX WASM en Web) */
-export async function queryAICopilot(prompt: string, categoryContext?: string): Promise<CopilotResponse> {
+/** Consultar Copiloto IA de Emergencia y Diálogo (Jerarquía 4 Niveles: Gateway LAN -> GGUF RAM-Safe -> Mente Colmena -> RAG Offline) */
+export async function queryAICopilot(
+    prompt: string,
+    categoryContext?: string,
+    options?: CopilotQueryOptions
+): Promise<CopilotResponse> {
+    const startMs = Date.now();
+    const effectiveSystem =
+        options?.systemPrompt ||
+        getCorporateAiSystemPrompt() ||
+        'Eres el Copiloto IA soberano de RED. Responde en español claro, preciso y sin inventar datos.';
+
+    // Nivel 1 / 2: Endpoint Soberano configurado (ej. Gateway LAN :7860/v1 con QR)
+    const sovereign = ModelManager.getSovereignEndpoint();
+    if (sovereign && sovereign.url) {
+        try {
+            const userContent = categoryContext ? `[Contexto: ${categoryContext}]\n${prompt}` : prompt;
+            const sovReply = await LocalAIEngine.callSovereignLlm(
+                [
+                    { role: 'system', content: effectiveSystem },
+                    { role: 'user', content: userContent },
+                ],
+                {
+                    temperature: 0.2,
+                    max_tokens: options?.maxTokens ?? 420,
+                    timeoutMs: 4500,
+                }
+            );
+            if (sovReply && sovReply.trim()) {
+                return {
+                    answer: sovReply.trim(),
+                    topic_category: options?.taskType || categoryContext || 'Sovereign-Gateway',
+                    source: `⚡ ${sovereign.modelName || 'Gateway LAN'} (${sovereign.label || 'LAN'})`,
+                    execution_time_ms: Date.now() - startMs,
+                };
+            }
+        } catch {}
+    }
+
     const activeModel = ModelManager.getActiveModel();
     let isNative = false;
     if (typeof window !== 'undefined') {
@@ -55,68 +101,76 @@ export async function queryAICopilot(prompt: string, categoryContext?: string): 
         } catch {}
     }
 
-    // 1. Si no hay modelo descargado en disco, responder instantáneamente (<10 ms)
-    // con el RAG Táctico INT8 preinstalado y la síntesis conversacional local.
-    if (!activeModel || !activeModel.isDownloaded) {
-        const res = await LocalAIEngine.generateCopilotResponse(prompt, categoryContext);
-        return {
-            answer: res.answer,
-            topic_category: res.topicCategory,
-            source: res.modelInfo || '🛡️ RAG Táctico Preinstalado INT8',
-            execution_time_ms: res.executionTimeMs,
-            thoughtChain: res.thoughtChain,
-            thought_chain: res.thoughtChain,
-        };
-    }
+    // Nivel 2: Si hay modelo GGUF descargado y pasa la guarda de RAM, ejecutar inferencia nativa
+    if (activeModel && activeModel.isDownloaded) {
+        const ramCheck = await ModelManager.canLoadModelInRam(activeModel.fileSizeMb || 0);
+        if (ramCheck.allowed) {
+            try {
+                const cleanLocalPath = activeModel.localPath ? activeModel.localPath.replace(/^file:\/\//, '') : undefined;
+                const nativeResp = await fetchWithFallback<CopilotResponse>('/api/ai/copilot', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        prompt: prompt,
+                        context: categoryContext,
+                        model_id: activeModel.id,
+                        model_path: cleanLocalPath,
+                    }),
+                    timeoutMs: 60000,
+                    maxRetries: 1
+                }, async () => {
+                    const res = await LocalAIEngine.generateCopilotResponse(prompt, categoryContext);
+                    return {
+                        answer: res.answer,
+                        topic_category: res.topicCategory,
+                        source: res.modelInfo,
+                        execution_time_ms: res.executionTimeMs,
+                        thoughtChain: res.thoughtChain,
+                        thought_chain: res.thoughtChain,
+                    };
+                });
 
-    // 2. Si el usuario descargó un modelo GGUF, ejecutar inferencia nativa en Rust Candle (ARM64)
-    try {
-        const cleanLocalPath = activeModel.localPath ? activeModel.localPath.replace(/^file:\/\//, '') : undefined;
-        const modelId = activeModel.id;
+                const isFailure = !nativeResp || !nativeResp.answer ||
+                    nativeResp.answer.includes("No se detectó ningún archivo de modelo neural GGUF") ||
+                    nativeResp.answer.startsWith("⚠️ [Error") ||
+                    nativeResp.answer.startsWith("⚠️ [Advertencia");
 
-        const nativeResp = await fetchWithFallback<CopilotResponse>('/api/ai/copilot', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                prompt: prompt,
-                context: categoryContext,
-                model_id: modelId,
-                model_path: cleanLocalPath,
-            }),
-            timeoutMs: 60000,
-            maxRetries: 1
-        }, async () => {
-            const res = await LocalAIEngine.generateCopilotResponse(prompt, categoryContext);
-            return {
-                answer: res.answer,
-                topic_category: res.topicCategory,
-                source: res.modelInfo,
-                execution_time_ms: res.executionTimeMs,
-                thoughtChain: res.thoughtChain,
-                thought_chain: res.thoughtChain,
-            };
-        });
-
-        const isFailure = !nativeResp || !nativeResp.answer ||
-            nativeResp.answer.includes("No se detectó ningún archivo de modelo neural GGUF") ||
-            nativeResp.answer.startsWith("⚠️ [Error") ||
-            nativeResp.answer.startsWith("⚠️ [Advertencia");
-
-        if (!isFailure) {
-            return nativeResp;
+                if (!isFailure) {
+                    return nativeResp;
+                }
+            } catch (err) {
+                console.warn('[queryAICopilot] Native inference fallback:', err);
+            }
         } else {
-            console.warn('[queryAICopilot] Native inference returned warning/error, activating clean LocalAIEngine fallback:', nativeResp?.answer);
+            console.warn('[queryAICopilot] Guarda OOM activada:', ramCheck.reason);
         }
-    } catch (err) {
-        console.warn('[queryAICopilot] Native inference fallback to LocalAIEngine:', err);
     }
 
-    // 3. Inferencia en WebAssembly / ONNX Runtime (con Sovereign Endpoint como Fase 1 interna)
+    // Nivel 3: Mente Colmena P2P (solo si está permitida y no viene de una delegación entrante)
+    if (options?.allowHiveDelegation !== false) {
+        try {
+            const { HiveMindEngine } = await import('../lib/network/hiveMindEngine');
+            const bestPeer = HiveMindEngine.getBestAvailableNode();
+            if (bestPeer) {
+                const hiveResp = await HiveMindEngine.delegateInference(bestPeer, prompt);
+                if (hiveResp && hiveResp.fullAnswer) {
+                    return {
+                        answer: hiveResp.fullAnswer,
+                        topic_category: options?.taskType || categoryContext || 'Hive-Mesh',
+                        source: `🐝 Mente Colmena (${hiveResp.modelUsed})`,
+                        execution_time_ms: hiveResp.executionTimeMs,
+                    };
+                }
+            }
+        } catch {}
+    }
+
+    // Nivel 4: Fallback instantáneo determinista (<10 ms, RAG Offline + LocalAIEngine)
     const res = await LocalAIEngine.generateCopilotResponse(prompt, categoryContext);
     return {
         answer: res.answer,
         topic_category: res.topicCategory,
-        source: res.modelInfo,
+        source: res.modelInfo || '🛡️ RAG Offline Determinista',
         execution_time_ms: res.executionTimeMs,
         thoughtChain: res.thoughtChain,
         thought_chain: res.thoughtChain,
@@ -126,6 +180,30 @@ export async function queryAICopilot(prompt: string, categoryContext?: string): 
 /** Resumir Canal Mesh con IA (Híbrido: Daemon Nativo Rust / NLP Local) */
 export async function summarizeChannelAI(channelId: string, messages: any[]): Promise<ChannelSummaryResponse> {
     const rawStringMessages = messages.map(m => typeof m === 'string' ? m : (m?.content || String(m)));
+    const startMs = Date.now();
+    const sov = ModelManager.getSovereignEndpoint();
+    if (sov && sov.url && rawStringMessages.length > 0) {
+        const joined = rawStringMessages.slice(-25).join('\n');
+        const reply = await LocalAIEngine.callSovereignLlm(
+            [
+                { role: 'system', content: 'Resume los mensajes del canal en 3 a 5 viñetas claras y directas en español.' },
+                { role: 'user', content: joined },
+            ],
+            { temperature: 0.2, max_tokens: 320, timeoutMs: 4500 }
+        );
+        if (reply) {
+            const bullets = reply.split(/\r?\n/).map(s => s.replace(/^[-*•]\s*/, '').trim()).filter(Boolean);
+            if (bullets.length > 0) {
+                return {
+                    channel_id: channelId,
+                    summary_bullets: bullets,
+                    total_messages_analyzed: rawStringMessages.length,
+                    sentiment: 'operativo',
+                    execution_time_ms: Date.now() - startMs,
+                };
+            }
+        }
+    }
     return fetchWithFallback<ChannelSummaryResponse>('/api/ai/summarize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -147,6 +225,25 @@ export async function summarizeChannelAI(channelId: string, messages: any[]): Pr
 
 /** Traducir texto P2P multilingüe con IA (Híbrido: Daemon Nativo Rust / Glosario Táctico) */
 export async function translateTextAI(text: string, targetLang: string): Promise<TranslateResponse> {
+    const startMs = Date.now();
+    const sov = ModelManager.getSovereignEndpoint();
+    if (sov && sov.url && text.trim()) {
+        const reply = await LocalAIEngine.callSovereignLlm(
+            [
+                { role: 'system', content: `Traduce con precisión técnica al idioma "${targetLang}". Devuelve únicamente el texto traducido.` },
+                { role: 'user', content: text },
+            ],
+            { temperature: 0.1, max_tokens: 280, timeoutMs: 4500 }
+        );
+        if (reply) {
+            return {
+                original_text: text,
+                translated_text: reply,
+                target_language: targetLang,
+                execution_time_ms: Date.now() - startMs,
+            };
+        }
+    }
     return fetchWithFallback<TranslateResponse>('/api/ai/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -252,6 +252,49 @@ public class RedNodePlugin extends Plugin {
         call.resolve(ret);
     }
 
+    /** Reporta memoria RAM real del dispositivo y modelos GGUF externos en Scoped Storage. */
+    @PluginMethod
+    public void getDeviceMemoryInfo(PluginCall call) {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            if (am != null) {
+                am.getMemoryInfo(mi);
+            }
+            long totalMb = mi.totalMem / (1024L * 1024L);
+            long availMb = mi.availMem / (1024L * 1024L);
+
+            java.io.File modelsDir = getContext().getExternalFilesDir("models");
+            if (modelsDir != null && !modelsDir.exists()) {
+                modelsDir.mkdirs();
+            }
+            com.getcapacitor.JSArray ggufList = new com.getcapacitor.JSArray();
+            if (modelsDir != null && modelsDir.isDirectory()) {
+                java.io.File[] files = modelsDir.listFiles();
+                if (files != null) {
+                    for (java.io.File f : files) {
+                        if (f.isFile() && f.getName().toLowerCase().endsWith(".gguf")) {
+                            com.getcapacitor.JSObject item = new com.getcapacitor.JSObject();
+                            item.put("name", f.getName());
+                            item.put("path", f.getAbsolutePath());
+                            item.put("sizeBytes", f.length());
+                            ggufList.put(item);
+                        }
+                    }
+                }
+            }
+            com.getcapacitor.JSObject ret = new com.getcapacitor.JSObject();
+            ret.put("totalRamMb", totalMb);
+            ret.put("availRamMb", availMb);
+            ret.put("lowMemory", mi.lowMemory);
+            ret.put("modelsDir", modelsDir != null ? modelsDir.getAbsolutePath() : "");
+            ret.put("externalGgufFiles", ggufList);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Error leyendo memoria/modelos externos: " + e.getMessage());
+        }
+    }
+
     /** Consulta el sensor barométrico de hardware (Sensor.TYPE_PRESSURE) del dispositivo. */
     @PluginMethod
     public void getBarometerSensor(PluginCall call) {

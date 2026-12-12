@@ -30,9 +30,10 @@ export interface SovereignEndpointConfig {
 }
 
 export const SOVEREIGN_PRESETS: SovereignEndpointConfig[] = [
+    { label: "⚡ Local AI Gateway (7860)", url: "http://127.0.0.1:7860/v1", modelName: "gravity-enterprise" },
     { label: "🦙 Ollama (11434)", url: "http://127.0.0.1:11434", modelName: "qwen2.5:0.5b" },
     { label: "🖥️ LM Studio (1234)", url: "http://127.0.0.1:1234/v1", modelName: "local-model" },
-    { label: "🍋 Lemonade Server (8000)", url: "http://127.0.0.1:8000/v1", modelName: "default" },
+    { label: "🍋 Lemonade Server (13305)", url: "http://127.0.0.1:13305/api/v1", modelName: "default" },
     { label: "📦 LocalAI / vLLM (8080)", url: "http://127.0.0.1:8080/v1", modelName: "default" },
     { label: "🤖 Jan.ai (1337)", url: "http://127.0.0.1:1337/v1", modelName: "default" }
 ];
@@ -1271,6 +1272,72 @@ class ModelManagerClass {
             }
             return { ok: false, message: msg, latencyMs };
         }
+    }
+
+    /** Aplica un payload JSON de emparejamiento QR (url, model, api_key) en 1 clic. */
+    public applyPairingQrPayload(rawText: string): { ok: boolean; endpoint?: SovereignEndpointConfig; error?: string } {
+        try {
+            const parsed = JSON.parse(String(rawText || '').trim());
+            const url = String(parsed?.url || '').trim().replace(/\/+$/, '');
+            if (!/^https?:\/\/.+/i.test(url)) {
+                return { ok: false, error: 'El QR no contiene una URL http(s):// válida.' };
+            }
+            const modelName = String(parsed?.model || parsed?.modelName || 'gravity-enterprise').trim();
+            const apiKey = String(parsed?.api_key || parsed?.apiKey || '').trim() || undefined;
+            const endpoint: SovereignEndpointConfig = {
+                label: 'QR Field Gateway',
+                url,
+                modelName,
+                apiKey,
+            };
+            this.setSovereignEndpoint(endpoint);
+            return { ok: true, endpoint };
+        } catch {
+            return { ok: false, error: 'Formato QR inválido: se esperaba JSON { url, model, api_key }.' };
+        }
+    }
+
+    /** Consulta RAM disponible real vía Capacitor RedNode o navigator.deviceMemory. */
+    public async getDeviceMemoryStatus(): Promise<{ totalRamMb: number; availRamMb: number; lowMemory: boolean; modelsDir?: string }> {
+        try {
+            const { Capacitor, registerPlugin } = await import('@capacitor/core');
+            if (Capacitor.isNativePlatform()) {
+                const RedNode = registerPlugin<any>('RedNode');
+                if (typeof RedNode?.getDeviceMemoryInfo === 'function') {
+                    const info = await RedNode.getDeviceMemoryInfo();
+                    return {
+                        totalRamMb: Number(info?.totalRamMb || 4096),
+                        availRamMb: Number(info?.availRamMb || 1500),
+                        lowMemory: Boolean(info?.lowMemory),
+                        modelsDir: String(info?.modelsDir || ''),
+                    };
+                }
+            }
+        } catch {}
+        const devMemGb = typeof navigator !== 'undefined' && (navigator as any).deviceMemory ? Number((navigator as any).deviceMemory) : 4;
+        return {
+            totalRamMb: devMemGb * 1024,
+            availRamMb: Math.round(devMemGb * 1024 * 0.45),
+            lowMemory: false,
+        };
+    }
+
+    /** Guarda OOM: impide cargar modelos >2 GB si el dispositivo no tiene >=6 GB totales y margen libre. */
+    public async canLoadModelInRam(fileSizeMb: number): Promise<{ allowed: boolean; reason?: string }> {
+        const mem = await this.getDeviceMemoryStatus();
+        if (fileSizeMb >= 2000 && mem.totalRamMb < 5800) {
+            return {
+                allowed: false,
+                reason: `RAM insuficiente (${mem.totalRamMb} MB) para modelo de ${fileSizeMb} MB; requiere >= 6 GB RAM.`,
+            };
+        }
+        if (mem.availRamMb < fileSizeMb + 700) {
+            return {
+                allowed: false,
+                reason: `RAM libre baja (${mem.availRamMb} MB) para cargar ${fileSizeMb} MB.`,
+            };
+        }
+        return { allowed: true };
     }
 }
 

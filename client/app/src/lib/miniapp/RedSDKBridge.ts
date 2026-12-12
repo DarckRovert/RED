@@ -375,7 +375,7 @@ export class RedSDKBridge {
                 }
                 const startTime = Date.now();
                 try {
-                    const aiResult = await queryAICopilot(query, this.manifest.name);
+                    const aiResult = await queryAICopilot(query, this.manifest.name, params?.options);
                     return {
                         response: aiResult.answer,
                         model: aiResult.source || 'RED-Unified-AI',
@@ -391,6 +391,21 @@ export class RedSDKBridge {
                         latencyMs: Date.now() - startTime,
                     };
                 }
+            }
+
+            case 'ai.getEngineStatus': {
+                this.requirePermission('ai');
+                const { ModelManager } = await import('../ai/modelManager');
+                const { RED_EDITION } = await import('./editionCatalog');
+                const sovereign = ModelManager.getSovereignEndpoint();
+                const activeModel = ModelManager.getActiveModel();
+                return {
+                    edition: RED_EDITION,
+                    sovereignUrl: sovereign?.url || null,
+                    sovereignModel: sovereign?.modelName || null,
+                    activeLocalModel: activeModel?.name || null,
+                    activeLocalDownloaded: Boolean(activeModel?.isDownloaded),
+                };
             }
 
             // --- 6. Sensores y Hardware ---

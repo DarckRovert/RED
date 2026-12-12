@@ -275,6 +275,23 @@ export const AICopilotModal: React.FC = () => {
         toast.info("⚪ Retornando a Inferencia Local WASM");
     };
 
+    const handleQrPairSovereign = () => {
+        const raw = typeof window !== "undefined"
+            ? window.prompt('Pega el JSON QR de emparejamiento (ej. {"url":"http://192.168.1.50:7860/v1","model":"gravity-enterprise","api_key":"..."})')
+            : null;
+        if (!raw) return;
+        const res = ModelManager.applyPairingQrPayload(raw);
+        if (res.ok && res.endpoint) {
+            setSovereignUrlInput(res.endpoint.url);
+            setSovereignModelInput(res.endpoint.modelName);
+            setSovereignApiKeyInput(res.endpoint.apiKey || "");
+            setSovereignConfig(res.endpoint);
+            toast.success(`📷 Servidor IA enlazado (${res.endpoint.modelName})`);
+        } else {
+            toast.error(res.error || "Payload QR inválido");
+        }
+    };
+
     const handleApplyPreset = (preset: SovereignEndpointConfig) => {
         setSovereignUrlInput(preset.url);
         setSovereignModelInput(preset.modelName);
@@ -1497,6 +1514,17 @@ export const AICopilotModal: React.FC = () => {
                                         Activar Endpoint
                                     </button>
                                 )}
+                                <button
+                                    onClick={handleQrPairSovereign}
+                                    style={{
+                                        padding: "6px 12px", borderRadius: "8px",
+                                        background: "rgba(255,255,255,0.06)",
+                                        border: "1px solid rgba(255,255,255,0.18)",
+                                        color: "#E2E8F0", fontSize: "0.75rem", fontWeight: 700, cursor: "pointer"
+                                    }}
+                                >
+                                    📷 Enlazar QR
+                                </button>
                             </div>
                         </div>
 

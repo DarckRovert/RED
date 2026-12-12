@@ -297,7 +297,7 @@ class LocalAIEngineClass {
      */
     public async callSovereignLlm(
         messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
-        options: { temperature?: number; max_tokens?: number } = {}
+        options: { temperature?: number; max_tokens?: number; timeoutMs?: number } = {}
     ): Promise<string | null> {
         const sovereign = ModelManager.getSovereignEndpoint();
         if (!sovereign || !sovereign.url) return null;
@@ -336,11 +336,12 @@ class LocalAIEngineClass {
                 }
             };
 
+            const timeoutMs = options.timeoutMs ?? 12000;
             const resp = await fetch(targetUrl, {
                 method: 'POST',
                 headers,
                 body: JSON.stringify(body),
-                signal: AbortSignal.timeout(12000)
+                signal: AbortSignal.timeout(timeoutMs)
             });
 
             if (!resp.ok) {
@@ -867,6 +868,40 @@ class LocalAIEngineClass {
             if (isNetworkOrSystemIntent) {
                 return { matchedFragment: null, similarity: 0 };
             }
+
+            // 0. RAG Corporativo Determinista (solo presente en overlay licenciado)
+            try {
+                const { getCorporateRagFragments } = await import('../miniapp/editionCatalog');
+                const corpFrags = getCorporateRagFragments();
+                if (corpFrags.length > 0) {
+                    const qNorm = clean.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                    let bestFrag: (typeof corpFrags)[number] | null = null;
+                    let bestScore = 0;
+                    for (const frag of corpFrags) {
+                        const hits = (frag.keywords || []).filter((kw: string) => qNorm.includes(kw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))).length;
+                        if (hits > bestScore) {
+                            bestScore = hits;
+                            bestFrag = frag;
+                        }
+                    }
+                    if (bestFrag && bestScore >= 1) {
+                        return {
+                            matchedFragment: {
+                                id: bestFrag.id,
+                                title: bestFrag.title,
+                                category: 'tecnico' as any,
+                                priorityLevel: 'ALTO',
+                                keywords: bestFrag.keywords,
+                                summary: bestFrag.content,
+                                content: bestFrag.content,
+                                actionSteps: [],
+                                vitalWarnings: [],
+                            },
+                            similarity: Math.min(0.98, 0.72 + bestScore * 0.06),
+                        };
+                    }
+                }
+            } catch {}
 
             // 1. Coincidencia vectorial semántica ultrarrápida INT8 (<5ms)
             try {

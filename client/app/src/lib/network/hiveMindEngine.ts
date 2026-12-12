@@ -167,7 +167,7 @@ class HiveMindEngineClass {
         const start = performance.now();
         let myId = meshRouter.myIdentityHash || (typeof window !== 'undefined' ? localStorage.getItem('red_identity_hash') : '') || 'local_node';
         try {
-            const copilotRes = await queryAICopilot(req.prompt);
+            const copilotRes = await queryAICopilot(req.prompt, undefined, { allowHiveDelegation: false });
             const execTime = Math.round(performance.now() - start);
 
             // Si el solicitante pidió streaming, emitir tokens progresivamente por la malla

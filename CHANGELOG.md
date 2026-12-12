@@ -1,5 +1,17 @@
 # Changelog
 
+## [126.3.0] - 2026-12-12
+
+### Añadido y Mejorado (Enrutador IA Soberano de 4 Niveles, Guardia RAM Android & Separación OTA)
+- **Enrutador IA Soberano de 4 Niveles (`client/app/src/api/ai.ts`, `modelManager.ts`, `localAiEngine.ts`):**
+  - Nivel 1: Gateway OpenAI-compatible en LAN (`http://<IP>:7860/v1`, Bearer token) con emparejamiento QR 1-clic desde `AICopilotModal.tsx` (`📷 Enlazar QR`) y enrutamiento para `summarizeChannelAI` / `translateTextAI`.
+  - Nivel 2: Carga GGUF local desde almacenamiento externo (`getExternalFilesDir("models")`) protegida por `RedNodePlugin.getDeviceMemoryInfo` y `canLoadModelInRam()` (previene OOM en dispositivos de ≤ 4 GB RAM para modelos > 2 GB).
+  - Nivel 3: Delegación P2P en `HiveMindEngine.ts` con guardia anti-bucle (`allowHiveDelegation: false`).
+  - Nivel 4: Fallback determinista offline mediante RAG local (`findTacticalContext`).
+- **Control de OTA por edición (`editionCatalog.ts`, `updateManager.ts`, `UpdateModal.tsx`):** `ALLOW_PUBLIC_OTA` deshabilita la comprobación contra GitHub Releases en builds licenciados manteniendo intacto el flujo público en `f.red.app`.
+- **`RedSDK.ai` (`RedAppBundleEngine.ts`, `RedSDKBridge.ts`):** Reenvío de `options` (`taskType`, `maxTokens`, `systemPrompt`) y exposición de `RedSDK.ai.getEngineStatus()`.
+- **Integridad de Release:** APK estándar `red-v126.3.0-release.apk` (`69,494,226` bytes, `SHA-256: 2EF386F4AE94589277DDF348263D1C42EBA70FF6CE836B1DE3037569E5AE69C6`) sincronizado en `release-assets/` y `SHA256SUMS.txt`.
+
 ## [126.2.0] - 2026-12-12
 
 ### Añadido y Mejorado (`RedSDK.media` + Gobernanza SemVer Automatizada)

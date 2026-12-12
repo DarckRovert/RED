@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRedStore } from "../store/useRedStore";
 import { UpdateManager, UpdateInfo, DownloadProgress } from "../lib/updateManager";
+import { ALLOW_PUBLIC_OTA } from "../lib/miniapp/editionCatalog";
 import { RED_VERSION, RED_BUILD_CODE, RED_APK_NAME } from "../lib/version";
 import { useTranslation } from "../lib/i18n/i18nEngine";
 import { toast } from "./Toast";
@@ -283,7 +284,11 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ onClose }) => {
                     {!updateInfo?.hasUpdate && (
                         <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", background: "rgba(0,230,118,0.06)", border: "1px solid rgba(0,230,118,0.2)", borderRadius: "var(--radius-sm)", padding: "8px 12px", display: "flex", alignItems: "center", gap: "8px" }}>
                             <span>✓</span>
-                            <span>Tu nodo está sincronizado con la última versión canónica en GitHub. Puedes reinstalar limpiamente el binario oficial cuando desees.</span>
+                            <span>
+                                {ALLOW_PUBLIC_OTA
+                                    ? "Tu nodo está sincronizado con la última versión canónica en GitHub. Puedes reinstalar limpiamente el binario oficial cuando desees."
+                                    : "Edición interna controlada: la actualización OTA pública está deshabilitada. Instala nuevas versiones únicamente mediante paquete APK corporativo por USB."}
+                            </span>
                         </div>
                     )}
                 </div>

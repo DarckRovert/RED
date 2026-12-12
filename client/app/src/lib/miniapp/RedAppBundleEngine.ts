@@ -106,7 +106,8 @@ export class RedAppBundleEngine {
         },
 
         ai: {
-            prompt: (query, options) => call('ai.prompt', { query, options })
+            prompt: (query, options) => call('ai.prompt', { query, options }),
+            getEngineStatus: () => call('ai.getEngineStatus', {})
         },
 
         sensors: {
