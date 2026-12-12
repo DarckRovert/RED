@@ -7,7 +7,7 @@
 - **Nuevas Capacidades Genéricas de Media en `RedSDK` (`RedSDKTypes.ts`, `RedAppBundleEngine.ts`, `RedSDKBridge.ts`):**
   - Nuevo permiso `'camera'` y API `RedSDK.media.capturePhoto` (captura desde cámara o selector de archivos en el contexto padre con redimensión JPEG ≤ 1280 px y hash criptográfico SHA-256).
   - Nueva API `RedSDK.media.scanBarcode` respaldada por `BarcodeDetector` nativo con degradación controlada.
-- **Integridad de Release:** APK estándar `red-v126.2.0-release.apk` compilado y sincronizado en `release-assets/` y `SHA256SUMS.txt` (`check_release_integrity.js --strict`: **41/41** pasados, `0` errores, `0` advertencias).
+- **Integridad de Release y Cámara Nativa (`e8c1cfdf`):** `RedSDK.media.capturePhoto` usa `@capacitor/camera` en Android nativo y evento `cancel` en fallback web; APK estándar `red-v126.2.0-release.apk` (`69,507,443` bytes, `SHA-256: B08211FBA9D22E51608494A1194F7110A4A8FE51DB872E45681D1600A3C9647B`) compilado y sincronizado en `release-assets/` y `SHA256SUMS.txt` (`check_release_integrity.js --strict`: **41/41** pasados, `0` errores, `0` advertencias).
 
 ## [Unreleased] - 2026-12-11
 
