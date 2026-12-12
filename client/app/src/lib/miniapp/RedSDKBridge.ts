@@ -124,6 +124,12 @@ export class RedSDKBridge {
         if (!data || data.channel !== 'RED_SDK' || data.type !== 'RED_SDK_REQUEST') {
             return;
         }
+        if (this.iframeWindow && event.source && event.source !== this.iframeWindow) {
+            return;
+        }
+        if (!this.iframeWindow && event.source && typeof (event.source as Window).postMessage === 'function') {
+            this.iframeWindow = event.source as Window;
+        }
 
         const req = data as RedIPCRequest;
         if (req.appId !== this.manifest.id) {
@@ -183,8 +189,9 @@ export class RedSDKBridge {
             }
 
             case 'identity.verifySignature': {
-                const { signature, payload: sigPayload, timestamp: sigTs, signerPublicKey, signerDid } = params || {};
-                if (!signature || !sigPayload || !sigTs) return { valid: false, timestamp: Date.now() };
+                const { signature, payload: sigPayloadRaw, data: sigDataRaw, timestamp: sigTs, signerPublicKey, signerDid } = params || {};
+                const sigPayload = sigPayloadRaw ?? sigDataRaw;
+                if (!signature || !sigPayload) return { valid: false, timestamp: Date.now() };
                 try {
                     if (signature.startsWith('ed25519_hmac_sha256:') || signature.startsWith('hmac_sha256:')) {
                         const prefix = signature.startsWith('ed25519_hmac_sha256:') ? 'ed25519_hmac_sha256:' : 'hmac_sha256:';
@@ -202,8 +209,11 @@ export class RedSDKBridge {
                         const hexPart = signature.slice(prefix.length).match(/.{1,2}/g);
                         if (!hexPart) return { valid: false, timestamp: Date.now(), reason: 'malformed_signature' };
                         const sigBytes = new Uint8Array(hexPart.map((b: string) => parseInt(b, 16)));
-                        const msgBuf = enc.encode(`${effectiveSignerDid}:${sigTs}:${sigPayload}`);
-                        const valid = await crypto.subtle.verify('HMAC', vKey, sigBytes, msgBuf);
+                        const primaryMsg = sigTs ? `${effectiveSignerDid}:${sigTs}:${sigPayload}` : String(sigPayload);
+                        let valid = await crypto.subtle.verify('HMAC', vKey, sigBytes, enc.encode(primaryMsg));
+                        if (!valid && sigTs) {
+                            valid = await crypto.subtle.verify('HMAC', vKey, sigBytes, enc.encode(String(sigPayload)));
+                        }
                         return { valid, signerDid: effectiveSignerDid, algorithm: 'hmac-sha256', timestamp: Date.now() };
                     }
                     return { valid: false, timestamp: Date.now(), reason: 'unknown_signature_scheme' };
@@ -259,6 +269,7 @@ export class RedSDKBridge {
                 return await redPaymentGateway.processPayment(intent, this.context.userDid);
 
             case 'payments.getBalance':
+                this.requirePermission('payments');
                 const web3 = Web3BridgeEngine.getInstance();
                 return {
                     voucherBalance: MonetizationEngine.getProStatus().credits,

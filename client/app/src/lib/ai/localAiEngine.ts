@@ -1100,13 +1100,19 @@ class LocalAIEngineClass {
         if (bestPeer) {
             try {
                 const hiveResp = await HiveMindEngine.delegateInference(bestPeer, cleanQuery);
-                thoughtSteps.push({
-                    phase: 'Mente Colmena',
-                    title: '4. Delegación P2P Mesh a Nodo Central',
-                    description: `Inferencia ejecutada en nodo remoto ${bestPeer.nodeId.slice(0, 8)}`,
-                    status: 'completed'
-                });
-                finalAnswer = `🐝 MENTE COLMENA MESH (Nodo ${hiveResp.executorNodeId.slice(0, 8)})\n\n${hiveResp.fullAnswer}${ragTitle ? `\n\n📚 [Protocolo Oficial: ${ragTitle}]` : ''}`;
+                const hiveFailed = !hiveResp || !hiveResp.fullAnswer ||
+                    hiveResp.modelUsed === 'Error' ||
+                    hiveResp.fullAnswer.startsWith('[HiveMind]') ||
+                    hiveResp.fullAnswer.startsWith('⚠️ Error en inferencia');
+                if (!hiveFailed) {
+                    thoughtSteps.push({
+                        phase: 'Mente Colmena',
+                        title: '4. Delegación P2P Mesh a Nodo Central',
+                        description: `Inferencia ejecutada en nodo remoto ${bestPeer.nodeId.slice(0, 8)}`,
+                        status: 'completed'
+                    });
+                    finalAnswer = `🐝 MENTE COLMENA MESH (Nodo ${hiveResp.executorNodeId.slice(0, 8)})\n\n${hiveResp.fullAnswer}${ragTitle ? `\n\n📚 [Protocolo Oficial: ${ragTitle}]` : ''}`;
+                }
             } catch {}
         }
 

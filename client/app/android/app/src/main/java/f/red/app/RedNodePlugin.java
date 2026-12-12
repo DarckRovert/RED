@@ -1170,8 +1170,19 @@ public class RedNodePlugin extends Plugin {
                 call.resolve(ret);
                 return;
             }
-            File file = locateCachedApk("red_update.apk");
+            if (pendingApkInstallPath == null || pendingApkInstallPath.isEmpty()) {
+                com.getcapacitor.JSObject ret = new com.getcapacitor.JSObject();
+                ret.put("resumed", false);
+                ret.put("reason", "no_pending_install");
+                call.resolve(ret);
+                return;
+            }
+            File file = new File(pendingApkInstallPath);
+            if (!file.exists()) {
+                file = locateCachedApk("red_update.apk");
+            }
             if (file != null && file.exists()) {
+                pendingApkInstallPath = null;
                 boolean launched = launchInstallerIntent(file.getAbsolutePath());
                 com.getcapacitor.JSObject ret = new com.getcapacitor.JSObject();
                 ret.put("resumed", launched);
@@ -1240,9 +1251,11 @@ public class RedNodePlugin extends Plugin {
             String dataDir = getContext().getFilesDir().getAbsolutePath() + "/red_node";
             android.util.Log.e("RedNodePlugin", "🔴 PANIC WIPE: destroying " + dataDir);
             getContext().stopService(new Intent(getContext(), RedNodeService.class));
-            destroyNode(dataDir);
+            if (isNativeLoaded) {
+                destroyNode(dataDir);
+            }
             call.resolve();
-        } catch (Exception e) {
+        } catch (Throwable e) {
             call.reject("Destroy failed: " + e.getMessage());
         }
     }
@@ -2255,7 +2268,9 @@ public class RedNodePlugin extends Plugin {
                 java.net.Proxy proxy = new java.net.Proxy(java.net.Proxy.Type.HTTP, new java.net.InetSocketAddress("127.0.0.1", proxyPort));
 
                 java.net.URL url = new java.net.URL(targetUrl);
-                java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection(proxy);
+                java.net.HttpURLConnection conn = null;
+                try {
+                conn = (java.net.HttpURLConnection) url.openConnection(proxy);
                 conn.setRequestMethod(method);
                 conn.setConnectTimeout(timeoutMs);
                 conn.setReadTimeout(timeoutMs);
@@ -2296,6 +2311,7 @@ public class RedNodePlugin extends Plugin {
                         redirectUrl = new java.net.URL(url, redirectUrl).toString();
                     }
                     url = new java.net.URL(redirectUrl);
+                    conn.disconnect();
                     conn = (java.net.HttpURLConnection) url.openConnection(proxy);
                     conn.setRequestMethod("GET");
                     conn.setConnectTimeout(timeoutMs);
@@ -2339,7 +2355,9 @@ public class RedNodePlugin extends Plugin {
                 ret.put("fromProxy", true);
                 ret.put("carrierHost", RedNodeService.getProxyServer() != null ? RedNodeService.getProxyServer().getActiveSniHost() : "127.0.0.1");
                 call.resolve(ret);
-
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
             } catch (Exception e) {
                 com.getcapacitor.JSObject ret = new com.getcapacitor.JSObject();
                 ret.put("success", false);

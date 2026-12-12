@@ -59,13 +59,14 @@ export class RedAppBundleEngine {
                 params: params || {}
             }, '*');
 
-            // Timeout after 30s
+            const longTimeoutMethods = new Set(['payments.requestPayment', 'media.capturePhoto', 'media.scanBarcode', 'ai.prompt']);
+            const timeoutMs = longTimeoutMethods.has(method) ? 120000 : 30000;
             setTimeout(() => {
                 if (pendingRequests.has(requestId)) {
                     pendingRequests.delete(requestId);
                     reject(new Error("Timeout en petición RedSDK: " + method));
                 }
-            }, 30000);
+            }, timeoutMs);
         });
     }
 
@@ -87,8 +88,25 @@ export class RedAppBundleEngine {
                 if (!eventListeners.has(eventName)) {
                     eventListeners.set(eventName, []);
                 }
-                eventListeners.get(eventName).push(callback);
-                return call('mesh.subscribe', { topic });
+                const wrapped = (evt) => {
+                    if (evt && evt.topic && topic && evt.topic !== topic) return;
+                    callback(evt);
+                };
+                eventListeners.get(eventName).push(wrapped);
+                const unsub = () => {
+                    const list = eventListeners.get(eventName) || [];
+                    const idx = list.indexOf(wrapped);
+                    if (idx >= 0) list.splice(idx, 1);
+                };
+                const promise = call('mesh.subscribe', { topic }).then(
+                    (res) => res,
+                    (err) => {
+                        unsub();
+                        throw err;
+                    }
+                );
+                promise.unsubscribe = unsub;
+                return promise;
             }
         },
 
@@ -240,7 +258,7 @@ export class RedAppBundleEngine {
                 const hashHex = Array.from(hashBytes).map(b => b.toString(16).padStart(2, '0')).join('');
                 const expectedDigest = `sha256_${hashHex}_${sortedKeys.length}`;
                 if ((parsed.manifest as any).integrityDigest !== expectedDigest) {
-                    console.warn(`[RedAppBundleEngine] Advertencia de integridad en paquete ${parsed.manifest.id}`);
+                    throw new Error(`Verificación de integridad SHA-256 fallida en paquete ${parsed.manifest.id}`);
                 }
             }
 

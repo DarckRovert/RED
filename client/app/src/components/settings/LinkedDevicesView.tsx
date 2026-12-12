@@ -284,6 +284,8 @@ export const LinkedDevicesView: React.FC<LinkedDevicesViewProps> = ({ onClose, h
 
                 if (result.hasContent && result.content) {
                     await handleCodeDetected(result.content);
+                } else {
+                    await stopCamera();
                 }
             } else {
                 if (typeof navigator !== "undefined" && typeof navigator.mediaDevices?.getUserMedia === "function") {

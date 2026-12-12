@@ -44,11 +44,15 @@ export const UniversalCheckoutModal: React.FC<UniversalCheckoutModalProps> = ({
                 return true; // Blindar la transacción en vuelo consumiendo el evento
             }
             TacticalAudioEngine.playTap();
-            onClose();
+            if (completedReceipt) {
+                onSuccess(completedReceipt);
+            } else {
+                onClose();
+            }
             return true;
         });
         return unregister;
-    }, [isProcessing, onClose]);
+    }, [isProcessing, completedReceipt, onClose, onSuccess]);
 
     const userCredits = MonetizationEngine.getProStatus().credits;
     const web3State = Web3BridgeEngine.getInstance().getState();
@@ -179,7 +183,11 @@ export const UniversalCheckoutModal: React.FC<UniversalCheckoutModalProps> = ({
                     <button 
                         onClick={() => {
                             TacticalAudioEngine.playTap();
-                            onClose();
+                            if (completedReceipt) {
+                                onSuccess(completedReceipt);
+                            } else {
+                                onClose();
+                            }
                         }}
                         style={{
                             background: "rgba(255, 255, 255, 0.08)",

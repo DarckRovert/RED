@@ -171,7 +171,7 @@ export default function SecurityPanel() {
         try {
             const { Capacitor } = await import("@capacitor/core");
             if (Capacitor.isNativePlatform()) {
-                await RedDisguise.setDisguiseEnabled({ enabled });
+                await RedDisguise.setDisguiseMode({ enabled });
             }
         } catch {}
         if (enabled) {

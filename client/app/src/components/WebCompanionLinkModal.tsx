@@ -271,14 +271,17 @@ export const WebCompanionLinkModal: React.FC<WebCompanionLinkModalProps> = ({ on
                 if (result.hasContent) {
                     await stopCamera();
                     await handleSendVaultWithCode(result.content);
+                } else {
+                    await stopCamera();
                 }
             } else {
                 setMode("manual");
             }
         } catch (e: any) {
             console.warn("[WebCompanionLink] Camera init error:", e);
+            const wasActive = shouldScanRef.current;
             await stopCamera();
-            if (shouldScanRef.current) {
+            if (wasActive) {
                 setMode("manual");
             }
         }

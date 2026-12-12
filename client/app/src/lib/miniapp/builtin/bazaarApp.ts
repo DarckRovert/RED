@@ -238,19 +238,20 @@ function renderItems(filter = '') {
         return;
     }
 
+    const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     filtered.forEach(item => {
         const card = document.createElement('div');
         card.className = 'item-card';
         card.innerHTML = \`
             <div class="item-top">
-                <span class="item-badge">\${item.category.toUpperCase()}</span>
-                <div class="item-title">\${item.title}</div>
-                <div class="item-desc">\${item.desc}</div>
-                <div class="item-merchant">Vendedor: \${item.merchantName}</div>
+                <span class="item-badge">\${esc(String(item.category || '').toUpperCase())}</span>
+                <div class="item-title">\${esc(item.title)}</div>
+                <div class="item-desc">\${esc(item.desc)}</div>
+                <div class="item-merchant">Vendedor: \${esc(item.merchantName)}</div>
             </div>
             <div class="item-bottom">
-                <div class="item-price">$\${item.price.toFixed(2)} <span style="font-size:10px; color:#94a3b8;">USD</span></div>
-                <button class="btn-buy" onclick="buyItem('\${item.id}')">🛒 Pagar</button>
+                <div class="item-price">$\${Number(item.price || 0).toFixed(2)} <span style="font-size:10px; color:#94a3b8;">USD</span></div>
+                <button class="btn-buy" onclick="buyItem('\${esc(item.id)}')">🛒 Pagar</button>
             </div>
         \`;
         grid.appendChild(card);

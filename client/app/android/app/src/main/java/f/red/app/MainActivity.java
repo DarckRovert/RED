@@ -74,7 +74,8 @@ public class MainActivity extends BridgeActivity {
             android.webkit.WebView wv = this.bridge != null ? this.bridge.getWebView() : null;
             if (wv != null) {
                 wv.postDelayed(() -> {
-                    wv.evaluateJavascript("if (window.dispatchEvent) { window.dispatchEvent(new CustomEvent('red:open_conversation', { detail: '" + openConv + "' })); }", null);
+                    String safeConv = org.json.JSONObject.quote(openConv);
+                    wv.evaluateJavascript("if (window.dispatchEvent) { window.dispatchEvent(new CustomEvent('red:open_conversation', { detail: " + safeConv + " })); }", null);
                 }, 1000);
             }
         }

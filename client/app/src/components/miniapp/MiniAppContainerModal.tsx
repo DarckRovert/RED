@@ -80,6 +80,9 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
 
     // Setup bridge event listeners
     useEffect(() => {
+        if (iframeRef.current && iframeRef.current.contentWindow) {
+            bridge.setIframeWindow(iframeRef.current.contentWindow);
+        }
         // Register payment UI handler
         redPaymentGateway.registerUIHandler({
             onOpenCheckoutModal: (intent, resolve, reject) => {
@@ -94,6 +97,11 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
         window.addEventListener('message', handleIframeMessage);
         return () => {
             window.removeEventListener('message', handleIframeMessage);
+            redPaymentGateway.registerUIHandler({
+                onOpenCheckoutModal: (_intent, _resolve, reject) => {
+                    reject(new Error("MiniApp cerrada antes de completar el pago."));
+                }
+            });
         };
     }, [bridge]);
 

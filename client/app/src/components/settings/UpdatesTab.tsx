@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { UpdateManager, UpdateInfo, DownloadProgress } from "../../lib/updateManager";
 import { RED_VERSION, RED_BUILD_CODE, RED_APK_NAME } from "../../lib/version";
+import { ALLOW_PUBLIC_OTA } from "../../lib/miniapp/editionCatalog";
 import { SettingsManager } from "../../lib/settingsManager";
 import { toast } from "../Toast";
 import { useTranslation } from "../../lib/i18n/i18nEngine";
@@ -98,7 +99,14 @@ export const UpdatesTab: React.FC = () => {
     };
 
     const handleDownloadAndInstall = async (overrideUrl?: string) => {
-        const targetUrl = overrideUrl || updateInfo?.apkUrl;
+        if (!ALLOW_PUBLIC_OTA) {
+            toast.info("Edición corporativa interna: actualización únicamente por paquete USB/LAN firmado.");
+            return;
+        }
+        const targetUrl =
+            overrideUrl ||
+            updateInfo?.apkUrl ||
+            `https://github.com/DarckRovert/RED/releases/download/v${RED_VERSION}/${RED_APK_NAME}`;
         if (!targetUrl) {
             toast.error("No se localizó URL de binario APK para descargar.");
             return;
@@ -123,7 +131,7 @@ export const UpdatesTab: React.FC = () => {
                     setDownloading(false);
                     refreshStatus();
                 }
-            });
+            }, updateInfo?.expectedSha256);
 
             if (!success) {
                 setPermissionNeeded(true);
@@ -166,7 +174,11 @@ export const UpdatesTab: React.FC = () => {
                         <span style={{ fontSize: "1.4rem" }}>{updateInfo?.hasUpdate ? "🚀" : "🛡️"}</span>
                         <div>
                             <div style={{ fontSize: "0.95rem", fontWeight: 900, color: "#fff" }}>
-                                {updateInfo?.hasUpdate ? (t.settings?.updates_available || "Nueva Versión Disponible") : (t.settings?.updates_current || "Nodo RED Actualizado")}
+                                {!ALLOW_PUBLIC_OTA ? (
+                    <div className="card-tactical" style={{ padding: "12px 14px", background: "rgba(255,179,0,0.08)", border: "1px solid rgba(255,179,0,0.35)", fontSize: "0.78rem", color: "#fde68a" }}>
+                        🔒 Edición Corporativa Interna: la actualización OTA pública desde GitHub está deshabilitada. Distribuye nuevas versiones únicamente vía Kit USB o servidor LAN verificado por SHA-256.
+                    </div>
+                ) : updateInfo?.hasUpdate ? (t.settings?.updates_available || "Nueva Versión Disponible") : (t.settings?.updates_current || "Nodo RED Actualizado")}
                             </div>
                             <div style={{ fontSize: "0.70rem", color: "var(--text-muted)", fontFamily: "JetBrains Mono, monospace" }}>
                                 Build Code: {RED_BUILD_CODE}
@@ -256,7 +268,11 @@ export const UpdatesTab: React.FC = () => {
                     </button>
                 )}
 
-                {updateInfo?.hasUpdate ? (
+                {!ALLOW_PUBLIC_OTA ? (
+                    <div className="card-tactical" style={{ padding: "12px 14px", background: "rgba(255,179,0,0.08)", border: "1px solid rgba(255,179,0,0.35)", fontSize: "0.78rem", color: "#fde68a" }}>
+                        🔒 Edición Corporativa Interna: la actualización OTA pública desde GitHub está deshabilitada. Distribuye nuevas versiones únicamente vía Kit USB o servidor LAN verificado por SHA-256.
+                    </div>
+                ) : updateInfo?.hasUpdate ? (
                     <button
                         onClick={() => handleDownloadAndInstall()}
                         disabled={downloading}

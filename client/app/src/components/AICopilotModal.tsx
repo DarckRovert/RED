@@ -79,8 +79,12 @@ export const AICopilotModal: React.FC = () => {
     const [isListening, setIsListening] = useState(false);
     const recognitionRef = useRef<any>(null);
     const [isQrScanning, setIsQrScanning] = useState(false);
+    const isQrScanningRef = useRef(false);
+    const qrCancelledByUserRef = useRef(false);
 
-    const stopQrScan = async () => {
+    const stopQrScan = async (cancelledByUser = false) => {
+        if (cancelledByUser) qrCancelledByUserRef.current = true;
+        isQrScanningRef.current = false;
         if (typeof document !== "undefined") {
             document.documentElement.classList.remove("scanner-active");
             document.body.classList.remove("scanner-active");
@@ -105,6 +109,11 @@ export const AICopilotModal: React.FC = () => {
     // Registro LIFO de retroceso físico / Esc
     useEffect(() => {
         const unregister = BackHandlerRegistry.register(() => {
+            if (isQrScanningRef.current) {
+                stopQrScan(true);
+                TacticalAudioEngine.playTap();
+                return true;
+            }
             if (isListening) {
                 if (recognitionRef.current) {
                     try { recognitionRef.current.stop(); } catch {}
@@ -300,6 +309,7 @@ export const AICopilotModal: React.FC = () => {
 
     const handleQrPairSovereign = async () => {
         let raw: string | null = null;
+        qrCancelledByUserRef.current = false;
         try {
             const { Capacitor } = await import("@capacitor/core");
             if (Capacitor.isNativePlatform()) {
@@ -311,6 +321,7 @@ export const AICopilotModal: React.FC = () => {
                         document.documentElement.classList.add("scanner-active");
                         document.body.classList.add("scanner-active");
                     }
+                    isQrScanningRef.current = true;
                     setIsQrScanning(true);
                     try {
                         const scanRes = await BarcodeScanner.startScan();
@@ -329,7 +340,7 @@ export const AICopilotModal: React.FC = () => {
             console.warn("[AICopilotModal] Error escáner QR:", scanErr);
         }
 
-        if (!raw && typeof window !== "undefined") {
+        if (!raw && !qrCancelledByUserRef.current && typeof window !== "undefined") {
             raw = window.prompt('Pega el JSON QR de emparejamiento (ej. {"url":"http://192.168.1.50:7860/v1","model":"gravity-enterprise","api_key":"..."})');
         }
         if (!raw) return;
@@ -1847,13 +1858,16 @@ export const AICopilotModal: React.FC = () => {
                 </div>
             )}
             {isQrScanning && (
-                <div style={{
-                    position: "fixed", inset: 0, zIndex: 9999,
-                    display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center",
-                    paddingBottom: "48px", pointerEvents: "auto", background: "transparent"
-                }}>
+                <div
+                    className="scanner-viewfinder-overlay"
+                    style={{
+                        position: "fixed", inset: 0, zIndex: 100000,
+                        display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center",
+                        paddingBottom: "48px", pointerEvents: "auto", background: "transparent"
+                    }}
+                >
                     <button
-                        onClick={() => stopQrScan()}
+                        onClick={() => stopQrScan(true)}
                         style={{
                             padding: "12px 24px", borderRadius: "12px",
                             background: "rgba(220, 38, 38, 0.92)", border: "1px solid #FCA5A5",

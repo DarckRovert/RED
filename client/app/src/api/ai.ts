@@ -119,14 +119,11 @@ export async function queryAICopilot(
                     timeoutMs: 60000,
                     maxRetries: 1
                 }, async () => {
-                    const res = await LocalAIEngine.generateCopilotResponse(prompt, categoryContext, { skipSovereign: true, allowHiveDelegation: false });
                     return {
-                        answer: res.answer,
-                        topic_category: res.topicCategory,
-                        source: res.modelInfo,
-                        execution_time_ms: res.executionTimeMs,
-                        thoughtChain: res.thoughtChain,
-                        thought_chain: res.thoughtChain,
+                        answer: '',
+                        topic_category: categoryContext || 'General',
+                        source: 'native-unavailable',
+                        execution_time_ms: 0,
                     };
                 });
 
@@ -153,7 +150,11 @@ export async function queryAICopilot(
             const bestPeer = HiveMindEngine.getBestAvailableNode();
             if (bestPeer) {
                 const hiveResp = await HiveMindEngine.delegateInference(bestPeer, prompt);
-                if (hiveResp && hiveResp.fullAnswer) {
+                const hiveErr = !hiveResp || !hiveResp.fullAnswer ||
+                    hiveResp.modelUsed === 'Error' ||
+                    hiveResp.fullAnswer.startsWith('[HiveMind]') ||
+                    hiveResp.fullAnswer.startsWith('⚠️ Error en inferencia');
+                if (!hiveErr) {
                     return {
                         answer: hiveResp.fullAnswer,
                         topic_category: options?.taskType || categoryContext || 'Hive-Mesh',

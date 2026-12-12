@@ -130,17 +130,23 @@ class HiveMindEngineClass {
     }
 
 
+    private meshUnsubscribe: (() => void) | null = null;
+
     /** Listens for incoming mesh protocol packets related to Hive Mind */
     private listenToMesh() {
-        meshRouter.onLocalDelivery(async (packet) => {
+        if (this.meshUnsubscribe) return;
+        this.meshUnsubscribe = meshRouter.onLocalDelivery(async (packet) => {
             try {
                 const text = new TextDecoder().decode(packet.payload);
                 const data = JSON.parse(text);
 
                 if (data.type === 'HIVE_CAPACITY_AD') {
                     const ad: NodeCapacityAdvertisement = data.payload;
-                    ad.nodeId = packet.sender;
-                    this.knownNodeCapabilities.set(packet.sender, ad);
+                    const resolvedNodeId = (packet.sender && packet.sender !== 'unknown')
+                        ? packet.sender
+                        : (ad.nodeId || 'unknown');
+                    ad.nodeId = resolvedNodeId;
+                    this.knownNodeCapabilities.set(resolvedNodeId, ad);
                 } else if (data.type === 'HIVE_STREAM_CHUNK') {
                     const chunk: HiveInferenceStreamChunk = data.payload;
                     const listener = this.activeStreamListeners.get(chunk.requestId);
@@ -363,6 +369,10 @@ class HiveMindEngineClass {
         if (this.broadcastIntervalId) {
             clearInterval(this.broadcastIntervalId);
             this.broadcastIntervalId = null;
+        }
+        if (this.meshUnsubscribe) {
+            try { this.meshUnsubscribe(); } catch {}
+            this.meshUnsubscribe = null;
         }
         this.activeStreamListeners.clear();
         this.activeRequestResolvers.clear();

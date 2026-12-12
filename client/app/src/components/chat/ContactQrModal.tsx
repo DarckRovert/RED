@@ -431,6 +431,8 @@ export const ContactQrModal: React.FC<ContactQrModalProps> = ({
 
                 if (result.hasContent && result.content) {
                     await handleCodeDetected(result.content);
+                } else {
+                    await stopCamera();
                 }
             } else {
                 // Web / Desktop: try getUserMedia first

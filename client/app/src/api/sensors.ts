@@ -534,7 +534,7 @@ export async function getNativeCompassReading(): Promise<any> {
                 const reading = await plugin.getCompassSensor();
                 if (reading && reading.available) {
                     return {
-                        azimuth: reading.azimuth || reading.heading || 0,
+                        azimuth: reading.azimuth ?? reading.heading ?? reading.value ?? 0,
                         available: true,
                         sensor_name: 'Sensor.TYPE_ROTATION_VECTOR'
                     };

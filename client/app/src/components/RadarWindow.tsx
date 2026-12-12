@@ -610,9 +610,7 @@ export default function RadarWindow() {
             console.error("[Scanner]", e);
             toast.error("Error al inicializar cámara");
         } finally {
-            if (!shouldScanRef.current) {
-                stopScan();
-            }
+            await stopScan();
         }
     };
 

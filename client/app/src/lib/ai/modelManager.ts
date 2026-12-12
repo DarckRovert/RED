@@ -307,6 +307,9 @@ class ModelManagerClass {
         if (typeof window === 'undefined') return Array.from(this.models.values());
 
         for (const [id, model] of this.models.entries()) {
+            if (id.startsWith('ext-') || model.hfModelId === 'external-usb') {
+                continue;
+            }
             try {
                 const filePath = `models/${model.fileName}`;
                 const partPath = `models/${model.fileName}.part`;
@@ -410,6 +413,7 @@ class ModelManagerClass {
                 console.warn(`[ModelManager] Error verificando estado de ${id}:`, e);
             }
         }
+        await this.discoverExternalGgufModels().catch(() => 0);
         this.notify();
         return Array.from(this.models.values());
     }

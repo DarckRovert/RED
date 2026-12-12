@@ -19,6 +19,7 @@ export interface UpdateInfo {
     publishedAt: string;
     apkUrl: string;
     apkSize: number; // in bytes (0 if unknown)
+    expectedSha256?: string;
     error?: string;
 }
 
@@ -123,6 +124,7 @@ export class UpdateManager {
             // Localizar asset de APK o construir URL predeterminada
             let apkUrl = '';
             let apkSize = 0;
+            let expectedSha256: string | undefined;
 
             if (Array.isArray(release.assets)) {
                 // FIX: buscar por nombre canónico exacto primero (red-latest.apk),
@@ -138,6 +140,35 @@ export class UpdateManager {
                 if (canonicalAsset) {
                     apkUrl = canonicalAsset.browser_download_url;
                     apkSize = canonicalAsset.size || 0;
+                    if (typeof canonicalAsset.digest === 'string' && canonicalAsset.digest.startsWith('sha256:')) {
+                        const hex = canonicalAsset.digest.slice(7).trim().toUpperCase();
+                        if (/^[0-9A-F]{64}$/.test(hex)) expectedSha256 = hex;
+                    }
+                }
+                if (!expectedSha256) {
+                    const sumsAsset = release.assets.find((a: any) => a.name === 'SHA256SUMS.txt');
+                    if (sumsAsset?.browser_download_url) {
+                        try {
+                            const sumCtrl = new AbortController();
+                            const sumTimer = setTimeout(() => sumCtrl.abort(), 5000);
+                            try {
+                                const sumRes = await fetch(sumsAsset.browser_download_url, { signal: sumCtrl.signal });
+                                if (sumRes.ok) {
+                                    const sumTxt = await sumRes.text();
+                                    const targetName = canonicalAsset?.name || RED_APK_NAME;
+                                    for (const line of sumTxt.split(/\r?\n/)) {
+                                        const m = line.trim().match(/^([0-9a-fA-F]{64})\s+\*?(.+)$/);
+                                        if (m && (m[2].trim() === targetName || m[2].trim().endsWith('.apk'))) {
+                                            expectedSha256 = m[1].toUpperCase();
+                                            break;
+                                        }
+                                    }
+                                }
+                            } finally {
+                                clearTimeout(sumTimer);
+                            }
+                        } catch {}
+                    }
                 }
             }
 
@@ -154,6 +185,7 @@ export class UpdateManager {
                 publishedAt: release.published_at || new Date().toISOString(),
                 apkUrl,
                 apkSize,
+                expectedSha256,
             };
 
             this.cachedUpdateInfo = updateInfo;
@@ -279,7 +311,8 @@ export class UpdateManager {
      */
     public static async downloadAndInstall(
         apkUrl: string,
-        onProgress: (progress: DownloadProgress) => void
+        onProgress: (progress: DownloadProgress) => void,
+        expectedSha256?: string
     ): Promise<boolean> {
         if (!ALLOW_PUBLIC_OTA) {
             throw new Error('Actualización OTA pública deshabilitada en edición corporativa interna.');
@@ -346,16 +379,24 @@ export class UpdateManager {
             // FIX: Verificar SHA-256 del APK descargado antes de instalar.
             // Sin esta verificación, un APK corrupto o de versión incorrecta
             // se instalaría silenciosamente mostrando la versión vieja.
-            if (RED_APK_SHA256 && RED_APK_SHA256.length === 64) {
+            const isSameVersionReinstall =
+                !this.cachedUpdateInfo?.hasUpdate &&
+                (!this.cachedUpdateInfo?.latestVersion || this.cachedUpdateInfo.latestVersion === RED_VERSION);
+            const resolvedExpectedSha256 = (
+                expectedSha256 ||
+                this.cachedUpdateInfo?.expectedSha256 ||
+                (isSameVersionReinstall ? RED_APK_SHA256 : '')
+            ).trim().toUpperCase();
+
+            if (resolvedExpectedSha256 && resolvedExpectedSha256.length === 64) {
                 try {
                     const hashResult = await RedNode.computeFileSha256({
                         filePath: downloadResult.filePath,
                     });
                     const downloadedHash = (hashResult?.sha256 || '').toUpperCase();
-                    const expectedHash = RED_APK_SHA256.toUpperCase();
-                    if (downloadedHash && downloadedHash !== expectedHash) {
+                    if (downloadedHash && downloadedHash !== resolvedExpectedSha256) {
                         throw new Error(
-                            `SHA-256 no coincide. Esperado: ${expectedHash.slice(0, 16)}… ` +
+                            `SHA-256 no coincide. Esperado: ${resolvedExpectedSha256.slice(0, 16)}… ` +
                             `Obtenido: ${downloadedHash.slice(0, 16)}… ` +
                             `APK posiblemente corrompido o desactualizado.`
                         );

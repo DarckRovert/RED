@@ -1238,6 +1238,13 @@ body.scanner-active div:not(.scanner-viewfinder-overlay):not(.scanner-viewfinder
   background: transparent !important;
 }
 
+.scanner-viewfinder-overlay,
+.scanner-viewfinder-overlay *,
+.contact-qr-scanner-overlay,
+.contact-qr-scanner-overlay * {
+  visibility: visible !important;
+}
+
 .scanner-viewfinder-overlay {
   position: fixed;
   inset: 0;
