@@ -281,6 +281,9 @@ export class UpdateManager {
         apkUrl: string,
         onProgress: (progress: DownloadProgress) => void
     ): Promise<boolean> {
+        if (!ALLOW_PUBLIC_OTA) {
+            throw new Error('Actualización OTA pública deshabilitada en edición corporativa interna.');
+        }
         if (!apkUrl) throw new Error('URL de APK no válida');
 
         // Modo Web / Desktop: Descarga directa en el navegador

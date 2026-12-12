@@ -119,7 +119,7 @@ export async function queryAICopilot(
                     timeoutMs: 60000,
                     maxRetries: 1
                 }, async () => {
-                    const res = await LocalAIEngine.generateCopilotResponse(prompt, categoryContext);
+                    const res = await LocalAIEngine.generateCopilotResponse(prompt, categoryContext, { skipSovereign: true, allowHiveDelegation: false });
                     return {
                         answer: res.answer,
                         topic_category: res.topicCategory,
@@ -166,7 +166,7 @@ export async function queryAICopilot(
     }
 
     // Nivel 4: Fallback instantáneo determinista (<10 ms, RAG Offline + LocalAIEngine)
-    const res = await LocalAIEngine.generateCopilotResponse(prompt, categoryContext);
+    const res = await LocalAIEngine.generateCopilotResponse(prompt, categoryContext, { skipSovereign: true, allowHiveDelegation: false });
     return {
         answer: res.answer,
         topic_category: res.topicCategory,

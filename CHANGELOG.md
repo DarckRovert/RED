@@ -10,7 +10,7 @@
   - Nivel 4: Fallback determinista offline mediante RAG local (`findTacticalContext`).
 - **Control de OTA por edición (`editionCatalog.ts`, `updateManager.ts`, `UpdateModal.tsx`):** `ALLOW_PUBLIC_OTA` deshabilita la comprobación contra GitHub Releases en builds licenciados manteniendo intacto el flujo público en `f.red.app`.
 - **`RedSDK.ai` (`RedAppBundleEngine.ts`, `RedSDKBridge.ts`):** Reenvío de `options` (`taskType`, `maxTokens`, `systemPrompt`) y exposición de `RedSDK.ai.getEngineStatus()`.
-- **Integridad de Release:** APK estándar `red-v126.3.0-release.apk` (`69,495,296` bytes, `SHA-256: 93DEA14C2C588DF3E922A0E0A0A673B301EF1AFA3490CFAD97D2140F93111963`) sincronizado en `release-assets/` y `SHA256SUMS.txt`.
+- **Integridad de Release:** APK estándar `red-v126.3.0-release.apk` (`69,495,604` bytes, `SHA-256: 1E6366F4CFA1F920488F505426B484263559A4CC3D67DEE3CE600F02D1E561EA`) sincronizado en `release-assets/` y `SHA256SUMS.txt`.
 
 ## [126.2.0] - 2026-12-12
 

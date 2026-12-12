@@ -877,48 +877,51 @@ class LocalAIEngineClass {
                 return { matchedFragment: null, similarity: 0 };
             }
 
+            // 0. RAG Corporativo Determinista (prioritario sobre filtros generales, salvo topología NETWORK)
+            const isExplicitNetworkContext = Boolean(categoryContext && categoryContext.toUpperCase().includes('NETWORK'));
+            if (!isExplicitNetworkContext) {
+                try {
+                    const { getCorporateRagFragments } = await import('../miniapp/editionCatalog');
+                    const corpFrags = getCorporateRagFragments();
+                    if (corpFrags.length > 0) {
+                        const qNorm = clean.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                        let bestFrag: (typeof corpFrags)[number] | null = null;
+                        let bestScore = 0;
+                        for (const frag of corpFrags) {
+                            const hits = (frag.keywords || []).filter((kw: string) => qNorm.includes(kw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))).length;
+                            if (hits > bestScore) {
+                                bestScore = hits;
+                                bestFrag = frag;
+                            }
+                        }
+                        if (bestFrag && bestScore >= 1) {
+                            return {
+                                matchedFragment: {
+                                    id: bestFrag.id,
+                                    title: bestFrag.title,
+                                    category: 'tecnico' as any,
+                                    priorityLevel: 'ALTO',
+                                    keywords: bestFrag.keywords,
+                                    summary: bestFrag.content,
+                                    content: bestFrag.content,
+                                    actionSteps: [],
+                                    vitalWarnings: [],
+                                },
+                                similarity: Math.min(0.98, 0.72 + bestScore * 0.06),
+                            };
+                        }
+                    }
+                } catch {}
+            }
+
             // Aislamiento estricto de dominio: Si el contexto es de topología de red o la consulta
             // contiene términos de infraestructura, red, hardware, blockchain o criptografía,
             // bloquear completamente el RAG médico/supervivencia para evitar colisiones ortogonales.
-            const isNetworkOrSystemIntent = (categoryContext && categoryContext.toUpperCase().includes('NETWORK')) ||
+            const isNetworkOrSystemIntent = isExplicitNetworkContext ||
                 /\b(eval[uú]a|topolog[íi]a|malla|mesh|transporte|lora|lorawan|ble|wifi|quic|tcp|puerto|dns|sni|canal|crypto|blockchain|bloque|transaccion|llave|bateria|nodos activos)\b/i.test(clean);
             if (isNetworkOrSystemIntent) {
                 return { matchedFragment: null, similarity: 0 };
             }
-
-            // 0. RAG Corporativo Determinista (solo presente en overlay licenciado)
-            try {
-                const { getCorporateRagFragments } = await import('../miniapp/editionCatalog');
-                const corpFrags = getCorporateRagFragments();
-                if (corpFrags.length > 0) {
-                    const qNorm = clean.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-                    let bestFrag: (typeof corpFrags)[number] | null = null;
-                    let bestScore = 0;
-                    for (const frag of corpFrags) {
-                        const hits = (frag.keywords || []).filter((kw: string) => qNorm.includes(kw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))).length;
-                        if (hits > bestScore) {
-                            bestScore = hits;
-                            bestFrag = frag;
-                        }
-                    }
-                    if (bestFrag && bestScore >= 1) {
-                        return {
-                            matchedFragment: {
-                                id: bestFrag.id,
-                                title: bestFrag.title,
-                                category: 'tecnico' as any,
-                                priorityLevel: 'ALTO',
-                                keywords: bestFrag.keywords,
-                                summary: bestFrag.content,
-                                content: bestFrag.content,
-                                actionSteps: [],
-                                vitalWarnings: [],
-                            },
-                            similarity: Math.min(0.98, 0.72 + bestScore * 0.06),
-                        };
-                    }
-                }
-            } catch {}
 
             // 1. Coincidencia vectorial semántica ultrarrápida INT8 (<5ms)
             try {
@@ -997,7 +1000,11 @@ class LocalAIEngineClass {
      * 2. Copiloto Generativo 100% Offline (multilingual-e5-small + DeBERTa-v3 + SmolLM2-360M + RAG Vectorial)
      *    Generación de lenguaje natural fluida, contextual y transparente con telemetría Chain-of-Thought.
      */
-    public async generateCopilotResponse(prompt: string, context?: string): Promise<CopilotAIResponse> {
+    public async generateCopilotResponse(
+        prompt: string,
+        context?: string,
+        opts?: { skipSovereign?: boolean; allowHiveDelegation?: boolean }
+    ): Promise<CopilotAIResponse> {
         zeroFootprintAiMemoryManager.notifyInferenceStart();
         try {
             const start = performance.now();
@@ -1046,9 +1053,7 @@ class LocalAIEngineClass {
         if (ragResult.matchedFragment) {
             matchedFrag = ragResult.matchedFragment;
             highestSim = ragResult.similarity;
-            if (!ragContext) {
-                ragContext = matchedFrag.content;
-            }
+            ragContext = ragContext ? `${ragContext}\n${matchedFrag.content}` : matchedFrag.content;
             ragTitle = matchedFrag.title;
         }
 
@@ -1088,8 +1093,10 @@ class LocalAIEngineClass {
         let topicCategory = matchedFrag?.category || 'General';
         const lowerQ = cleanQuery.toLowerCase();
 
-        // 1. Ruteo Mente Colmena si existe par de alta capacidad
-        const bestPeer = HiveMindEngine.getBestAvailableNode();
+        let usedSovereign = false;
+
+        // 1. Ruteo Mente Colmena si existe par de alta capacidad y está permitido
+        const bestPeer = opts?.allowHiveDelegation !== false ? HiveMindEngine.getBestAvailableNode() : null;
         if (bestPeer) {
             try {
                 const hiveResp = await HiveMindEngine.delegateInference(bestPeer, cleanQuery);
@@ -1142,12 +1149,18 @@ class LocalAIEngineClass {
                 ...recentHistory.map(m => ({ role: m.role as 'user' | 'assistant', content: m.text })),
                 { role: 'user', content: cleanQuery }
             ];
-            const sovereignResp = await this.callSovereignLlm(sovereignMessages, { max_tokens: 280, temperature: 0.6 });
+            const sovereignResp = opts?.skipSovereign
+                ? null
+                : await this.callSovereignLlm(sovereignMessages, { max_tokens: 280, temperature: 0.6 });
             const isModelDownloaded = activeModel?.isDownloaded === true;
+            const ramOk = isModelDownloaded && activeModel
+                ? (await ModelManager.canLoadModelInRam(activeModel.fileSizeMb || 0)).allowed
+                : false;
 
             if (sovereignResp) {
+                usedSovereign = true;
                 finalAnswer = sovereignResp;
-            } else if (isModelDownloaded) {
+            } else if (isModelDownloaded && ramOk) {
                 // 2a. Despacho prioritario al Web Worker (off-thread) para mantener la UI fluida a 60 FPS
                 try {
                     const workerRes = await this.dispatchToWorker<any>(
@@ -1224,7 +1237,11 @@ class LocalAIEngineClass {
             // Fallback dinámico inteligente si la inferencia en memoria no generó texto
             if (!finalAnswer) {
                 if (matchedFrag) {
-                    finalAnswer = `🛡️ **${matchedFrag.title}**\n\n${matchedFrag.summary}\n\n📖 **Procedimiento:**\n${matchedFrag.content}`;
+                    if (matchedFrag.summary === matchedFrag.content) {
+                        finalAnswer = `🛡️ **${matchedFrag.title}**\n\n${matchedFrag.content}`;
+                    } else {
+                        finalAnswer = `🛡️ **${matchedFrag.title}**\n\n${matchedFrag.summary}\n\n📖 **Procedimiento:**\n${matchedFrag.content}`;
+                    }
                     if (matchedFrag.vitalWarnings && matchedFrag.vitalWarnings.length > 0) {
                         finalAnswer += `\n\n⚠️ **Advertencias Vitales:**\n${matchedFrag.vitalWarnings.map(w => `• ${w}`).join('\n')}`;
                     }
@@ -1267,16 +1284,17 @@ class LocalAIEngineClass {
         ];
 
         const totalExecTime = Math.round(performance.now() - start);
-        const isSov = ModelManager.isSovereignActive();
         const activeModel = ModelManager.getActiveModel();
         const isTrulyNeural = Boolean(finalAnswer && !finalAnswer.startsWith('🛡️ **') && !finalAnswer.startsWith('🤖 **Copiloto Táctico RED'));
-        const activeModelName = isSov ? ModelManager.getActiveEndpointDescription() : (isTrulyNeural ? (activeModel?.name || 'RAG Táctico Preinstalado INT8') : 'RAG Táctico Preinstalado INT8');
-        const activeModelTag = isSov 
+        const activeModelName = usedSovereign
             ? ModelManager.getActiveEndpointDescription()
-            : (isTrulyNeural 
+            : (isTrulyNeural ? (activeModel?.name || 'RAG Táctico Preinstalado INT8') : '🛡️ RAG Corporativo / Táctico Offline');
+        const activeModelTag = usedSovereign
+            ? ModelManager.getActiveEndpointDescription()
+            : (isTrulyNeural
                 ? (activeModel ? `${activeModel.name} (ARM64 / WASM Local)` : 'RAG Vectorial INT8 + Protocolos TCCC (100% Offline)')
-                : 'RAG Vectorial INT8 + Protocolos TCCC (100% Offline)');
-        const memoryUsedMb = isSov ? 0 : (activeModel?.fileSizeMb ? Math.round(activeModel.fileSizeMb * 1.15) : 64);
+                : '🛡️ RAG Corporativo / Táctico Offline');
+        const memoryUsedMb = usedSovereign ? 0 : (activeModel?.fileSizeMb ? Math.round(activeModel.fileSizeMb * 1.15) : 64);
 
         const telemetryPayload: NeuralTelemetryData = {
             modelName: `${activeModelName} + e5-small INT8`,

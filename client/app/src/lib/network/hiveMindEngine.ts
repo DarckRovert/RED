@@ -84,13 +84,17 @@ class HiveMindEngineClass {
 
         let availableRamMb = 2048;
         try {
-            if ('deviceMemory' in navigator) {
+            const mem = await ModelManager.getDeviceMemoryStatus().catch(() => null);
+            if (mem && mem.totalRamMb > 0) {
+                availableRamMb = mem.totalRamMb;
+            } else if ('deviceMemory' in navigator) {
                 availableRamMb = ((navigator as any).deviceMemory || 2) * 1024;
             }
         } catch {}
 
         const batt = await this.getRealBattery();
         const activeModel = ModelManager.getActiveModel();
+        const sovereign = ModelManager.getSovereignEndpoint();
 
         let myId = meshRouter.myIdentityHash;
         if (!myId && typeof window !== 'undefined') {
@@ -108,7 +112,9 @@ class HiveMindEngineClass {
             cpuUsagePercent,
             batteryLevel: batt.level,
             isCharging: batt.isCharging,
-            activeModel: activeModel ? activeModel.id : null,
+            activeModel: activeModel?.isDownloaded
+                ? activeModel.id
+                : (sovereign?.url ? `lan:${sovereign.modelName || 'gravity-enterprise'}` : null),
             maxContextTokens: 4096,
             supportsStreaming: true,
             timestamp: Date.now()
@@ -233,8 +239,10 @@ class HiveMindEngineClass {
     public getBestAvailableNode(): NodeCapacityAdvertisement | null {
         const now = Date.now();
         const validPeers: NodeCapacityAdvertisement[] = [];
+        const myId = meshRouter.myIdentityHash || (typeof window !== 'undefined' ? localStorage.getItem('red_identity_hash') : '') || 'local_node';
 
         for (const [nodeId, ad] of this.knownNodeCapabilities.entries()) {
+            if (nodeId === myId) continue;
             if (now - ad.timestamp < 90_000 && ad.activeModel) {
                 validPeers.push(ad);
             }

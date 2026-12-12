@@ -214,17 +214,19 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ onClose }) => {
                     </div>
                 </div>
 
-                <button
-                    onClick={() => { TacticalAudioEngine.playTap(); checkUpdates(true); }}
-                    disabled={loading || downloading}
-                    className="btn-icon"
-                    style={{ width: 38, height: 38, fontSize: "1.1rem" }}
-                    title="Buscar actualizaciones"
-                >
-                    <span style={{ display: "inline-block", transform: loading ? "rotate(360deg)" : "none", transition: "transform 1s linear" }}>
-                        🔄
-                    </span>
-                </button>
+                {ALLOW_PUBLIC_OTA && (
+                    <button
+                        onClick={() => { TacticalAudioEngine.playTap(); checkUpdates(true); }}
+                        disabled={loading || downloading}
+                        className="btn-icon"
+                        style={{ width: 38, height: 38, fontSize: "1.1rem" }}
+                        title="Buscar actualizaciones"
+                    >
+                        <span style={{ display: "inline-block", transform: loading ? "rotate(360deg)" : "none", transition: "transform 1s linear" }}>
+                            🔄
+                        </span>
+                    </button>
+                )}
             </header>
 
             {/* Contenido Principal */}
@@ -391,7 +393,15 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ onClose }) => {
                         </button>
                     )}
 
-                    {updateInfo?.hasUpdate ? (
+                    {!ALLOW_PUBLIC_OTA ? (
+                        <div style={{
+                            padding: "12px 14px", borderRadius: "var(--radius-md)",
+                            background: "rgba(0, 230, 118, 0.08)", border: "1px solid rgba(0, 230, 118, 0.3)",
+                            color: "var(--text-secondary)", fontSize: "0.78rem", lineHeight: 1.45, textAlign: "center"
+                        }}>
+                            🔒 <strong>Edición Corporativa Interna</strong>: actualización exclusivamente mediante paquete APK corporativo USB verificado por SHA-256.
+                        </div>
+                    ) : updateInfo?.hasUpdate ? (
                         <button
                             onClick={() => handleStartDownloadAndInstall()}
                             disabled={downloading}
@@ -442,7 +452,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ onClose }) => {
                     )}
 
                     <div style={{ textAlign: "center", fontSize: "0.68rem", color: "var(--text-muted)", fontFamily: "JetBrains Mono, monospace" }}>
-                        Canal Oficial: GitHub Releases / P2P Swarm Gossip
+                        {ALLOW_PUBLIC_OTA
+                            ? "Canal Oficial: GitHub Releases / P2P Swarm Gossip"
+                            : "Canal Interno: Paquete APK Corporativo USB (SHA-256)"}
                     </div>
                 </div>
 
