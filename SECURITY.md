@@ -1,4 +1,4 @@
-# Política de Seguridad - RED v126.1.0
+# Política de Seguridad - RED v126.4.0
 
 ## Reporte Responsable de Vulnerabilidades
 
@@ -32,7 +32,7 @@ Todas las vulnerabilidades de seguridad DEBEN ser reportadas confidencialmente p
 
 ---
 
-## Prácticas de Seguridad en RED v126.1.0
+## Prácticas de Seguridad en RED v126.4.0
 
 ### Criptografía Post-Cuántica & Híbrida
 - ✅ **ML-KEM-768** (NIST FIPS 203) encapsulando secretos compartidos contra computación cuántica futura.
@@ -70,7 +70,7 @@ Todas las vulnerabilidades de seguridad DEBEN ser reportadas confidencialmente p
 
 | Versión | Lanzamiento | Fin de Soporte (EOL) | Estado |
 |---------|------------|---------------------|--------|
-| **v126.1.0** | 2026-11 | 2027-11 | 🟢 **Soporte Activo / Producción** |
+| **v126.4.0** | 2026-12 | 2027-12 | 🟢 **Soporte Activo / Producción** |
 | **v125.0.0** | 2026-10 | 2027-04 | 🟡 Parches de Seguridad Críticos |
 | **v124.0.0** y anteriores | - | - | 🔴 Fin de Soporte (EOL) |
 
