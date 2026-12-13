@@ -37,6 +37,7 @@ export const LiveVisionSessionModal: React.FC<LiveVisionSessionModalProps> = ({
     const streamRef = useRef<MediaStream | null>(null);
     const voiceRecRef = useRef<MediaRecorder | null>(null);
     const voiceStreamRef = useRef<MediaStream | null>(null);
+    const lastFrameSizeRef = useRef<{ w: number; h: number }>({ w: 640, h: 480 });
 
     const [facingMode, setFacingMode] = useState<'environment' | 'user'>(
         config.defaultFacingMode === 'user' ? 'user' : 'environment'
@@ -104,15 +105,14 @@ export const LiveVisionSessionModal: React.FC<LiveVisionSessionModalProps> = ({
         };
     }, [facingMode, stopStreams]);
 
-    // Draw overlays on synced canvas
+    // Draw overlays on synced canvas matched to last sent 640px frame dimensions
     useEffect(() => {
         const canvas = canvasRef.current;
-        const video = videoRef.current;
         if (!canvas) return;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
-        const vw = video?.videoWidth || 640;
-        const vh = video?.videoHeight || 480;
+        const vw = lastFrameSizeRef.current.w || 640;
+        const vh = lastFrameSizeRef.current.h || 480;
         if (canvas.width !== vw || canvas.height !== vh) {
             canvas.width = vw;
             canvas.height = vh;
@@ -150,6 +150,7 @@ export const LiveVisionSessionModal: React.FC<LiveVisionSessionModalProps> = ({
         const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
         const w = Math.max(1, Math.round(video.videoWidth * scale));
         const h = Math.max(1, Math.round(video.videoHeight * scale));
+        lastFrameSizeRef.current = { w, h };
         const off = document.createElement('canvas');
         off.width = w;
         off.height = h;

@@ -69,6 +69,7 @@ export class RedSDKBridge {
     private audioSeq = 0;
     private audioMinBytes = 400;
     private wakeLockSentinel: any = null;
+    private audioStopFlushResolver: (() => void) | null = null;
 
     constructor(
         manifest: RedAppManifest,
@@ -1129,22 +1130,29 @@ export class RedSDKBridge {
         mr.onstop = async () => {
             const winEnd = (Date.now() - this.audioStartTs) / 1000.0;
             const full = new Blob(parts, { type: mr.mimeType || 'audio/webm' });
-            if (full.size < this.audioMinBytes) return;
             try {
-                const base64 = await this.blobToBase64(full);
-                this.audioSeq += 1;
-                const ext = full.type.includes('ogg') ? 'ogg' : 'webm';
-                this.sendEvent('media.audioChunk', {
-                    seq: this.audioSeq,
-                    base64,
-                    mime: full.type || 'audio/webm',
-                    filename: `chunk_${this.audioSeq}.${ext}`,
-                    startSec: Math.max(0, winStart),
-                    endSec: Math.max(winStart, winEnd),
-                    bytes: full.size,
-                    timestamp: Date.now(),
-                });
-            } catch {}
+                if (full.size >= this.audioMinBytes) {
+                    const base64 = await this.blobToBase64(full);
+                    this.audioSeq += 1;
+                    const ext = full.type.includes('ogg') ? 'ogg' : 'webm';
+                    this.sendEvent('media.audioChunk', {
+                        seq: this.audioSeq,
+                        base64,
+                        mime: full.type || 'audio/webm',
+                        filename: `chunk_${this.audioSeq}.${ext}`,
+                        startSec: Math.max(0, winStart),
+                        endSec: Math.max(winStart, winEnd),
+                        bytes: full.size,
+                        timestamp: Date.now(),
+                    });
+                }
+            } catch {} finally {
+                if (this.audioStopFlushResolver) {
+                    const resolveFlush = this.audioStopFlushResolver;
+                    this.audioStopFlushResolver = null;
+                    resolveFlush();
+                }
+            }
         };
         mr.start();
         this.audioRecorder = mr;
@@ -1185,7 +1193,26 @@ export class RedSDKBridge {
             this.audioInterval = null;
         }
         if (this.audioRecorder && this.audioRecorder.state === 'recording') {
-            try { this.audioRecorder.stop(); } catch {}
+            const flushPromise = new Promise<void>((resolve) => {
+                const timer = setTimeout(() => {
+                    this.audioStopFlushResolver = null;
+                    resolve();
+                }, 2500);
+                this.audioStopFlushResolver = () => {
+                    clearTimeout(timer);
+                    resolve();
+                };
+            });
+            try {
+                this.audioRecorder.stop();
+                await flushPromise;
+            } catch {
+                if (this.audioStopFlushResolver) {
+                    const fn = this.audioStopFlushResolver;
+                    this.audioStopFlushResolver = null;
+                    fn();
+                }
+            }
         }
         this.audioRecorder = null;
         if (this.audioStream) {

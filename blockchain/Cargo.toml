@@ -1,6 +1,6 @@
 [package]
 name = "red-blockchain"
-version = "126.5.0"
+version = "126.5.1"
 edition = "2021"
 authors = ["RED Team"]
 description = "Blockchain for RED identity management"
