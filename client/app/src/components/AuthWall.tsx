@@ -53,7 +53,12 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
     const [lockoutRemaining, setLockoutRemaining] = useState(0);
 
     // Desktop Web Companion Onboarding State
-    const isNativeRef = useRef(false);
+    const detectNativeSync = () =>
+        typeof window !== "undefined" &&
+        (Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+            window.location.protocol === "capacitor:" ||
+            document.body.classList.contains("native-app"));
+    const isNativeRef = useRef(detectNativeSync());
     const [isDesktopWeb, setIsDesktopWeb] = useState(false);
     const [webOnboardingTab, setWebOnboardingTab] = useState<"qr_link" | "independent_pin">("qr_link");
     const [desktopQrDataUrl, setDesktopQrDataUrl] = useState<string>("");
@@ -89,7 +94,8 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
         checkPlatform();
         const handleResize = () => {
             if (typeof window !== "undefined") {
-                if (isNativeRef.current) {
+                if (isNativeRef.current || detectNativeSync()) {
+                    isNativeRef.current = true;
                     setIsDesktopWeb(false);
                     return;
                 }

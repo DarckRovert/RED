@@ -108,12 +108,12 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
             <div style={{ flexShrink: 0, zIndex: 10, background: "#111B21" }}>
                 {/* ── Top Bar: WhatsApp Web Style ── */}
                 <header style={{
-                    padding: "6px 10px 6px 12px",
+                    padding: "6px 8px 6px 10px",
                     minHeight: "56px",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: "6px",
+                    gap: "4px",
                     background: "#202C33",
                     borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
                     position: "relative"
@@ -151,12 +151,12 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
                     </div>
 
                     {/* Right: Authentic Action Icons */}
-                    <div style={{ display: "flex", alignItems: "center", gap: "2px", flexShrink: 0, position: "relative" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0px", flexShrink: 0, position: "relative" }}>
                         {/* QR Code Exchange Icon */}
                         <button
                             onClick={() => setQrModalOpen(true)}
                             style={{
-                                width: 34, height: 34, borderRadius: "50%",
+                                width: 32, height: 32, borderRadius: "50%",
                                 background: "transparent", border: "none",
                                 color: "#AEBAC1", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
                                 transition: "background 0.15s ease"
@@ -172,7 +172,7 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
                         <button
                             onClick={() => setStoryModal("creator")}
                             style={{
-                                width: 34, height: 34, borderRadius: "50%",
+                                width: 32, height: 32, borderRadius: "50%",
                                 background: "transparent", border: "none",
                                 color: "#AEBAC1", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
                                 transition: "background 0.15s ease"
@@ -188,7 +188,7 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
                         <button
                             onClick={() => setAddContactOpen(true)}
                             style={{
-                                width: 34, height: 34, borderRadius: "50%",
+                                width: 32, height: 32, borderRadius: "50%",
                                 background: "transparent", border: "none",
                                 color: "#AEBAC1", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
                                 transition: "background 0.15s ease"
@@ -204,7 +204,7 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
                         <button
                             onClick={() => setQuickMenuOpen(m => !m)}
                             style={{
-                                width: 34, height: 34, borderRadius: "50%",
+                                width: 32, height: 32, borderRadius: "50%",
                                 background: quickMenuOpen ? "rgba(255,255,255,0.08)" : "transparent",
                                 border: "none", color: "#AEBAC1",
                                 cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",

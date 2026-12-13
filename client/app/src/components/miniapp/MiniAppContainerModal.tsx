@@ -136,7 +136,7 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                 setShowPermissionsModal(false);
                 return true;
             }
-            if (isFullscreen) {
+            if (isFullscreen && !isMobile) {
                 TacticalAudioEngine.playTap();
                 setIsFullscreen(false);
                 return true;
@@ -147,7 +147,7 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
         });
 
         return unregister;
-    }, [activeCheckoutIntent, showPermissionsModal, isFullscreen, onClose]);
+    }, [activeCheckoutIntent, showPermissionsModal, isFullscreen, isMobile, onClose]);
 
     // ─── Resilient Copy to Clipboard ──────────────────────────────────────────
     const copyToClipboard = async (text: string, label: string = 'Texto') => {

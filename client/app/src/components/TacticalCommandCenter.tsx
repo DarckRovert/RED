@@ -978,13 +978,13 @@ export const TacticalCommandCenter: React.FC = () => {
                     background: 'rgba(0, 0, 0, 0.5)', padding: '8px', borderRadius: '12px',
                     border: '1px solid rgba(255, 255, 255, 0.08)'
                 }}>
-                    <div style={{ textAlign: 'center' }}>
+                    <div style={{ textAlign: 'center', background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.06)', borderRadius: '8px', padding: '6px 4px' }}>
                         <div style={{ fontSize: '0.6rem', color: '#94A3B8', fontWeight: 800 }}>SIGINT RF</div>
                         <div className="tabular-telemetry" style={{ fontSize: '0.85rem', fontWeight: 900, color: sigintTelemetry.activeEmittersCount > 0 ? '#FFB300' : '#00E676' }}>
                             {sigintTelemetry.activeEmittersCount} ACTIVAS
                         </div>
                     </div>
-                    <div style={{ textAlign: 'center', borderLeft: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                    <div style={{ textAlign: 'center', background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.06)', borderRadius: '8px', padding: '6px 4px' }}>
                         <div style={{ fontSize: '0.6rem', color: '#94A3B8', fontWeight: 800 }}>BALIZAS SOS</div>
                         <div className="tabular-telemetry" style={{ fontSize: '0.85rem', fontWeight: 900, color: activeSosCount > 0 ? '#FF3355' : '#00E676' }}>
                             {activeSosCount > 0 ? `🚨 ${activeSosCount}` : '0 ALERTAS'}
@@ -992,7 +992,7 @@ export const TacticalCommandCenter: React.FC = () => {
                     </div>
                     <div 
                         onClick={() => { TacticalAudioEngine.playTap(); navigate('globalShield'); }}
-                        style={{ textAlign: 'center', borderLeft: '1px solid rgba(255, 255, 255, 0.08)', cursor: 'pointer' }}
+                        style={{ textAlign: 'center', background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.06)', borderRadius: '8px', padding: '6px 4px', cursor: 'pointer' }}
                         title="Abrir Escudo Global DEFCON"
                     >
                         <div style={{ fontSize: '0.6rem', color: '#94A3B8', fontWeight: 800 }}>DEFCON</div>
@@ -1000,7 +1000,7 @@ export const TacticalCommandCenter: React.FC = () => {
                             NIVEL {shieldTelemetry.currentDefcon || 5}
                         </div>
                     </div>
-                    <div style={{ textAlign: 'center', borderLeft: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                    <div style={{ textAlign: 'center', background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.06)', borderRadius: '8px', padding: '6px 4px' }}>
                         <div style={{ fontSize: '0.6rem', color: '#94A3B8', fontWeight: 800 }}>FAILOVERS</div>
                         <div className="tabular-telemetry" style={{ fontSize: '0.85rem', fontWeight: 900, color: '#00E676' }}>
                             {swarmTelemetry.totalFailoversExecuted} EJEC

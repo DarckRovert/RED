@@ -915,7 +915,7 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                                             </div>
                                             {entry.manifest.distribution === 'corporate-vs' ? (
                                                 <span style={{ fontSize: "0.62rem", padding: "2px 6px", background: "rgba(234, 179, 8, 0.16)", border: "1px solid rgba(234, 179, 8, 0.55)", color: "#FACC15", borderRadius: "6px", fontWeight: 900, textTransform: "uppercase" }}>
-                                                    Corporativa V&amp;S
+                                                    Corporativa
                                                 </span>
                                             ) : entry.isBuiltin ? (
                                                 <span style={{ fontSize: "0.62rem", padding: "2px 6px", background: "rgba(0, 230, 118, 0.15)", border: "1px solid rgba(0, 230, 118, 0.5)", color: "var(--accent-emerald)", borderRadius: "6px", fontWeight: 900, textTransform: "uppercase" }}>

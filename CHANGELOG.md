@@ -1,5 +1,13 @@
 # Changelog
 
+## [126.4.5] - 2026-12-13
+### Fixed
+- **MiniApp Hardware Back (`MiniAppContainerModal.tsx`):** Fixed `BackHandlerRegistry` on mobile (`if (isFullscreen && !isMobile)`) so Android Back closes the MiniApp in one tap instead of shrinking it to `92dvh`.
+- **AuthWall Native Detection Race (`AuthWall.tsx`):** Added synchronous `detectNativeSync()` check in `isNativeRef` and `handleResize` before async `@capacitor/core` import resolves.
+- **Public Edition Brand Neutrality (`SovereignAppStoreModal.tsx`, `editionCatalog.ts`):** Neutralized corporate badge label and catalog comment in the public repository (`0` corporate brand text leaks).
+- **Mobile & Tablet UI Polish (`TacticalCommandCenter.tsx`, `SidebarHeader.tsx`):** Unified 2×2 micro-cards in C4ISR Telemetry HUD Bar and tightened header spacing in `SidebarHeader.tsx` for tablet split pane.
+- **Release Integrity:** Public APK `red-v126.4.5-release.apk` (`SHA-256: 2A84A4C13D5D8A7B61EC6B7B76352546CC980E4B727929C07EAB415A3375BC19`) verified `42/42` via `check_release_integrity.js --strict`.
+
 ## [126.4.4] - 2026-12-13
 ### Fixed & Improved
 - **Tablet Android 15 Darkening & Onboarding (`AuthWall.tsx`, `MainActivity.java`, `DigitalContractGateModal.tsx`, `globals.css`):** Added `isNativeRef` guard in `handleResize` so Android tablets never jump to Desktop Web layout, disabled `setAlgorithmicDarkeningAllowed(false)` on API 33+, serialized `onResume()` system permission dialogs, added safe inset handling (`WindowCompat`/`WindowInsetsCompat`), conditional scanner cleanup, and improved PIN keypad contrast/sizing.
