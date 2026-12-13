@@ -1,4 +1,4 @@
-# Referencia Oficial de API REST & SSE — RED v126.4.5
+# Referencia Oficial de API REST & SSE — RED v126.5.3
 
 El nodo nativo de **RED** expone una API HTTP/SSE de ultra-baja latencia sobre la interfaz de bucle invertido (`127.0.0.1:7333`) mediante Axum y Tokio, con autenticación Zero-Trust (`X-API-Key`) y mitigación anti-timing.
 
