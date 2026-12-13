@@ -23,6 +23,7 @@ import { LocalAIEngine } from '../ai/localAiEngine';
 import { queryAICopilot } from '../../api/ai';
 import { toast } from '../../components/Toast';
 import { TacticalLocationEngine } from '../sensors/TacticalLocationEngine';
+import { BackHandlerRegistry } from '../navigation/BackHandlerRegistry';
 
 const BROADCAST_RECIPIENT = 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff';
 
@@ -620,10 +621,33 @@ export class RedSDKBridge {
                         if (perm.granted) {
                             document.documentElement.classList.add('scanner-active');
                             document.body.classList.add('scanner-active');
+                            const overlay = document.createElement('div');
+                            overlay.className = 'scanner-viewfinder-overlay';
+                            overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:36px 20px;background:transparent;pointer-events:auto;';
+                            overlay.innerHTML =
+                                '<div style="background:rgba(15,23,42,0.85);color:#f8fafc;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid rgba(34,211,238,0.4);">Apunta al código QR / barras</div>' +
+                                '<div style="width:240px;height:240px;border:2px solid #22d3ee;border-radius:16px;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,0.35);"></div>' +
+                                '<button type="button" id="redsdk-scanner-cancel-btn" style="background:#dc2626;color:#fff;border:none;border-radius:12px;padding:14px 28px;font-weight:700;font-size:16px;cursor:pointer;pointer-events:auto;">✕ Cancelar / Entrada manual</button>';
+                            document.body.appendChild(overlay);
+                            let cancelled = false;
+                            const cancelScan = () => {
+                                if (cancelled) return;
+                                cancelled = true;
+                                BarcodeScanner.stopScan().catch(() => {});
+                                BarcodeScanner.showBackground().catch(() => {});
+                            };
+                            const cancelBtn = overlay.querySelector('#redsdk-scanner-cancel-btn') as HTMLButtonElement | null;
+                            if (cancelBtn) {
+                                cancelBtn.onclick = cancelScan;
+                            }
+                            const unregisterBack = BackHandlerRegistry.register(() => {
+                                cancelScan();
+                                return true;
+                            });
                             try {
                                 await BarcodeScanner.hideBackground();
                                 const scanRes = await BarcodeScanner.startScan();
-                                if (scanRes?.hasContent && scanRes.content) {
+                                if (!cancelled && scanRes?.hasContent && scanRes.content) {
                                     return {
                                         supported: true,
                                         cancelled: false,
@@ -633,6 +657,8 @@ export class RedSDKBridge {
                                 }
                                 return { supported: true, cancelled: true, rawValue: null, format: null };
                             } finally {
+                                unregisterBack();
+                                overlay.remove();
                                 try { await BarcodeScanner.showBackground(); } catch {}
                                 try { await BarcodeScanner.stopScan(); } catch {}
                                 document.documentElement.classList.remove('scanner-active');
