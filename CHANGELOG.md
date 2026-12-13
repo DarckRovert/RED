@@ -1,5 +1,24 @@
 # Changelog
 
+## [126.5.2] - 2026-12-13
+### Changed & Verified
+- **Dual Build & SemVer Alignment (`version.ts`, `build.gradle`, Cargo workspace):** Synchronized version `126.5.2` (`versionCode 126502`) across Web, Android, and Rust workspace crates (`cargo update --workspace --offline`).
+- **Release Integrity:** Public APK `red-v126.5.2-release.apk` (`SHA-256: 594B7578C31968C0740D2642053891A6FCE2D0A8D7F973AF014D0563B9C6A42D`) verified `42/42` via `check_release_integrity.js --strict` with zero private-edition leakage.
+
+## [126.5.1] - 2026-12-13
+### Fixed
+- **LiveVision Canvas Scaling (`LiveVisionSessionModal.tsx`):** Detection overlays now align to the exact dimensions of the latest captured frame (`lastFrameSizeRef`, max `640 px`) rather than native HD video dimensions.
+- **Deterministic Audio Flush (`RedSDKBridge.ts`):** `media.stopAudioCapture()` waits for the final `MediaRecorder.onstop` chunk (capped at `2.5 s`) before resolving and releasing the stream, preventing loss of trailing audio.
+- **Release Integrity:** Public APK `red-v126.5.1-release.apk` (`SHA-256: 8C6000CC8BD17362EC2842DC3D0B46BB0F073A1A7F9C6732C4FAB9A900E9F3A8`).
+
+## [126.5.0] - 2026-12-13
+### Added
+- **Self-Contained Audio Capture (`RedSDK.media.startAudioCapture` / `stopAudioCapture`):** Independent WebM/Opus windows with `'microphone'` permission and best-effort `WakeLock` in Host Shell.
+- **Persistent Offline Outbox (`RedSDK.storage.outboxPush` / `outboxList` / `outboxRemove`):** IndexedDB store (`red_miniapp_outbox_v1`) isolated by `appId`.
+- **Native Live Vision Overlay (`LiveVisionSessionModal.tsx` + `RedSDK.media.openLiveVisionSession`):** Live camera session with front/rear switcher, annotation canvas (`bbox`, `label`, `score`), voice turns, and TTS integrated with `BackHandlerRegistry`.
+- **Host File Picker (`RedSDK.media.pickFile`):** Safe file selection in Host Shell with SHA-256 hashing while preserving `iframe` isolation.
+- **Release Integrity:** Public APK `red-v126.5.0-release.apk` (`SHA-256: ED516C182FD4799E181AB3C5ADF57AC9FCECAC7BEAEAD476FDC2183955C63671`).
+
 ## [126.4.5] - 2026-12-13
 ### Fixed
 - **MiniApp Hardware Back (`MiniAppContainerModal.tsx`):** Fixed `BackHandlerRegistry` on mobile (`if (isFullscreen && !isMobile)`) so Android Back closes the MiniApp in one tap instead of shrinking it to `92dvh`.
