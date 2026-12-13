@@ -108,8 +108,8 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
             <div style={{ flexShrink: 0, zIndex: 10, background: "#111B21" }}>
                 {/* ── Top Bar: WhatsApp Web Style ── */}
                 <header style={{
-                    padding: "0 16px",
-                    height: "56px",
+                    padding: "6px 14px",
+                    minHeight: "56px",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
@@ -135,13 +135,13 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
                             <div style={{ fontSize: "0.95rem", fontWeight: 600, color: "#E9EDEF", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                                 {identity?.nickname || "Mi Perfil RED"}
                             </div>
-                            <div style={{ fontSize: "0.72rem", color: "#8696A0", display: "flex", alignItems: "center", gap: "5px" }}>
+                            <div style={{ fontSize: "0.72rem", color: "#8696A0", display: "flex", alignItems: "center", gap: "5px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                                 <span style={{
                                     width: 7, height: 7, borderRadius: "50%", flexShrink: 0,
                                     background: nodeOnline ? "#00A884" : "#FF3355",
                                     display: "inline-block"
                                 }} />
-                                <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                                <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                                     {nodeOnline ? `Malla activa (${peerCount})` : "Desconectado"}
                                     {satAos && <> · <TacIcon name="satellite" size={11} color="#00A884" /> LEO AOS</>}
                                 </span>

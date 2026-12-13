@@ -1,5 +1,9 @@
 # Changelog
 
+## [126.4.3] - 2026-12-13
+### Fixed
+- **Mobile Sidebar Header (`SidebarHeader.tsx`):** Replaced fixed `height: "56px"` with `minHeight: "56px"`, adjusted vertical padding (`6px 14px`), and added single-line truncation on the mesh status row (`Malla activa (...) · LEO AOS`) to prevent nickname clipping against the top bar on narrow Android screens.
+
 ## [126.4.2] - 2026-12-13
 ### Fixed
 - **RedSDK `media.scanBarcode` (`RedSDKBridge.ts`):** Added translucent viewfinder overlay with explicit `Cancelar / Entrada manual` button, `BackHandlerRegistry` LIFO interceptor for Android Back, and `BarcodeScanner.stopScan({ resolveScan: true })` + `Promise.race` so cancelling native scan immediately resolves `startScan()` and restores the WebView (`scanner-active` cleanup).

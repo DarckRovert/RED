@@ -1,4 +1,4 @@
-// RED Service Worker v126.4.2
+// RED Service Worker v126.4.3
 // Sovereign Mesh OS — PWA & Full Offline Cache Engine
 // Handles: Push Notifications, Offline Cache Storage, Stale-While-Revalidate,
 //          Background Sync, and Scheduled Messages via IndexedDB
