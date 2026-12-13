@@ -672,7 +672,7 @@ public class RedProxyServer {
                     remoteOut.write(("Host: " + activeSniHost + "\r\n").getBytes());
                     remoteOut.write(("X-Forwarded-Host: " + host + "\r\n").getBytes());
                     remoteOut.write(("X-RED-Destination-URI: " + uri + "\r\n").getBytes());
-                    remoteOut.write(("X-RED-ZeroRating-Tunnel: v126.4.3\r\n").getBytes());
+                    remoteOut.write(("X-RED-ZeroRating-Tunnel: v126.4.4\r\n").getBytes());
                     bytesUploaded.addAndGet(("Host: " + activeSniHost + "\r\n").length());
                     hostInjected = true;
                     continue;

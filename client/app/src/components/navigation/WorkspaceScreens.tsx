@@ -161,7 +161,7 @@ function TacticalTabletWorkspace({ onOpenTool }: TacticalTabletWorkspaceProps) {
         flexDirection: "column",
         alignItems: "stretch",
         justifyContent: "flex-start",
-        padding: "32px 32px",
+        padding: "24px 28px calc(32px + var(--safe-bottom, 0px)) 28px",
         gap: "24px",
         overflowY: "auto",
         width: "100%",

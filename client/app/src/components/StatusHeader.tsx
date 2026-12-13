@@ -144,12 +144,12 @@ export default function StatusHeader() {
     const currentMode = preferences.operationalMode || 'stealth';
     const isFamiliar = (preferences?.uiMode ?? 'familiar') === 'familiar';
 
-    const operationalModes: Array<{ id: string; label: string; icon: TacIconName; tag: string; desc: string }> = [
-        { id: 'stealth', label: 'Sigilo OLED', icon: 'moon', tag: 'DARK', desc: 'Negro puro (#000000), contraste ultra-alto, cero emisión de luz parasitaria.' },
-        { id: 'scotopic_red', label: 'Luz Roja (650nm)', icon: 'beacon', tag: 'NVG', desc: 'Monocromático rojo militar para preservación de visión nocturna en campo.' },
-        { id: 'solar', label: 'Luz Solar / Exterior', icon: 'sun', tag: 'HI-CONTRAST', desc: 'Bordes reforzados y tipografía de máxima luminancia contra luz directa.' },
-        { id: 'survival', label: 'Apagón / DEFCON 1', icon: 'zap', tag: 'ECO', desc: 'CPU throttled a 50%, radio duty cycle ultra-bajo para 48h+ de autonomía.' },
-        { id: 'offgrid', label: 'Comercio & Campo', icon: 'wallet', tag: 'BARTER', desc: 'Terminal de intercambio zk-Merkle y radar de proximidad activo.' },
+    const operationalModes: Array<{ id: string; label: string; shortLabel: string; icon: TacIconName; tag: string; desc: string }> = [
+        { id: 'stealth', label: 'Sigilo OLED', shortLabel: 'OLED', icon: 'moon', tag: 'DARK', desc: 'Negro puro (#000000), contraste ultra-alto, cero emisión de luz parasitaria.' },
+        { id: 'scotopic_red', label: 'Luz Roja (650nm)', shortLabel: 'NVG', icon: 'beacon', tag: 'NVG', desc: 'Monocromático rojo militar para preservación de visión nocturna en campo.' },
+        { id: 'solar', label: 'Luz Solar / Exterior', shortLabel: 'SOLAR', icon: 'sun', tag: 'HI-CONTRAST', desc: 'Bordes reforzados y tipografía de máxima luminancia contra luz directa.' },
+        { id: 'survival', label: 'Apagón / DEFCON 1', shortLabel: 'ECO', icon: 'zap', tag: 'ECO', desc: 'CPU throttled a 50%, radio duty cycle ultra-bajo para 48h+ de autonomía.' },
+        { id: 'offgrid', label: 'Comercio & Campo', shortLabel: 'CAMPO', icon: 'wallet', tag: 'BARTER', desc: 'Terminal de intercambio zk-Merkle y radar de proximidad activo.' },
     ];
 
     const currentModeObj = operationalModes.find(m => m.id === currentMode) || operationalModes[0];
@@ -273,7 +273,8 @@ export default function StatusHeader() {
                         <span style={{ display: "inline-flex", alignItems: "center", flexShrink: 0 }}>
                             <TacIcon name={currentModeObj.icon} size={13} color="#00E5FF" />
                         </span>
-                        <span className="status-label-truncate" style={{ letterSpacing: "0.4px", textTransform: "uppercase" }}>{currentModeObj.label}</span>
+                        <span className="status-label-full" style={{ letterSpacing: "0.4px", textTransform: "uppercase" }}>{currentModeObj.label}</span>
+                        <span className="status-label-short" style={{ letterSpacing: "0.4px", textTransform: "uppercase" }}>{currentModeObj.shortLabel}</span>
                         <span style={{ fontSize: "8px", opacity: 0.5, marginLeft: "2px", flexShrink: 0 }}>▼</span>
                     </button>
 
@@ -501,6 +502,7 @@ export default function StatusHeader() {
                     {/* Layout Viewport Switcher (Tablet Master-Detail vs Mobile Single-Column) */}
                     <button
                         type="button"
+                        className="status-badge-hide-compact"
                         onClick={() => {
                             const currentLayout = preferences?.layoutMode || (typeof window !== 'undefined' ? localStorage.getItem('red_layout_mode') : null) || 'auto';
                             let nextLayout: 'auto' | 'tablet' | 'mobile' = 'tablet';

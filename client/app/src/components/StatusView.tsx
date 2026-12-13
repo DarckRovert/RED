@@ -153,8 +153,8 @@ export default function StatusView() {
             }}>
                 {/* WhatsApp Familiar Header */}
                 <header style={{
-                    padding: "16px 20px",
-                    height: "56px",
+                    padding: "calc(12px + var(--safe-top, 0px)) 20px 12px 20px",
+                    minHeight: "calc(56px + var(--safe-top, 0px))",
                     display: "flex", alignItems: "center", justifyContent: "space-between",
                     background: "#111B21",
                     borderBottom: "1px solid rgba(255, 255, 255, 0.06)",

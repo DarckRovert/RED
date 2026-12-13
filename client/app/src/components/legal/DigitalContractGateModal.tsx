@@ -73,7 +73,7 @@ export const DigitalContractGateModal: React.FC<DigitalContractGateModalProps> =
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                padding: "clamp(8px, 2vh, 16px)",
+                padding: "calc(8px + var(--safe-top, 0px)) clamp(8px, 2vh, 16px) calc(10px + var(--safe-bottom, 0px))",
                 overflowY: "auto",
                 WebkitOverflowScrolling: "touch",
             }}
@@ -86,8 +86,8 @@ export const DigitalContractGateModal: React.FC<DigitalContractGateModalProps> =
                 style={{
                     width: "100%",
                     maxWidth: "840px",
-                    height: "min(94vh, 780px)",
-                    maxHeight: "94vh",
+                    height: "min(94dvh, 780px)",
+                    maxHeight: "94dvh",
                     background: "linear-gradient(180deg, #090e1c 0%, #03050a 100%)",
                     border: "1px solid rgba(0, 230, 118, 0.5)",
                     borderRadius: "16px",
@@ -102,16 +102,17 @@ export const DigitalContractGateModal: React.FC<DigitalContractGateModalProps> =
                 <div
                     style={{
                         flexShrink: 0,
-                        padding: "18px 24px",
+                        padding: "14px 18px",
                         borderBottom: "1px solid rgba(0, 230, 118, 0.25)",
                         background: "rgba(0, 0, 0, 0.5)",
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
-                        gap: "12px",
+                        flexWrap: "wrap",
+                        gap: "10px",
                     }}
                 >
-                    <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, flex: "1 1 220px" }}>
                         <div
                             style={{
                                 width: "42px",

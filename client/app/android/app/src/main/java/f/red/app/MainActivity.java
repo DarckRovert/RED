@@ -8,15 +8,22 @@ import android.content.Intent;
 import android.net.Uri;
 import android.provider.Settings;
 import android.app.AlarmManager;
+import android.graphics.Color;
+import android.view.View;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import f.red.app.BuildConfig;
 
 public class MainActivity extends BridgeActivity {
-    // One-shot flags — prevents showing the dialog on every resume
+    // One-shot flags — serialized so system permission dialogs never stack dimAmount overlays
     private boolean batteryExemptionRequested = false;
     private boolean exactAlarmRequested = false;
+    private int resumeCount = 0;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -24,17 +31,33 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(RedDisguisePlugin.class);
         registerPlugin(RedShieldPlugin.class);
         super.onCreate(savedInstanceState);
+
+        // Android 15 (SDK 35) safe system-bar & IME handling to avoid black/dimmed overlay bars
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
+        getWindow().getDecorView().setBackgroundColor(Color.parseColor("#0A0E1A"));
+        View rootContent = findViewById(android.R.id.content);
+        if (rootContent != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(rootContent, (v, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return WindowInsetsCompat.CONSUMED;
+            });
+        }
         
         // Critical: Force WebView to use proper device-width scaling for CSS media queries
         android.webkit.WebView webView = this.bridge.getWebView();
         if (webView != null) {
             // Enable Chrome DevTools remote debugging and console forwarding to Logcat
             android.webkit.WebView.setWebContentsDebuggingEnabled(true);
+            webView.setBackgroundColor(Color.parseColor("#0A0E1A"));
 
             android.webkit.WebSettings settings = webView.getSettings();
             settings.setUseWideViewPort(true);
             settings.setLoadWithOverviewMode(true);
             settings.setMediaPlaybackRequiresUserGesture(false);
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                settings.setAlgorithmicDarkeningAllowed(false);
+            }
             webView.setInitialScale(0);
 
             // Grant WebRTC and Media Capture permissions inside Capacitor WebView preserving Bridge features
@@ -84,12 +107,20 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
-        // Request battery exemption once per app lifetime (not every resume)
+        resumeCount++;
+        // Never stack battery/alarm dialogs during initial launch/onboarding (resumeCount == 1)
+        if (resumeCount < 2) {
+            return;
+        }
+        // Serialize at most one system dialog per resume
         if (!batteryExemptionRequested) {
             batteryExemptionRequested = true;
-            requestBatteryExemption();
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                requestBatteryExemption();
+                return;
+            }
         }
-        // Request exact alarm permission once per app lifetime
         if (!exactAlarmRequested) {
             exactAlarmRequested = true;
             requestExactAlarmPermission();

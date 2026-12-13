@@ -49,7 +49,7 @@ function StoryBubble({
             onClick={onClick}
             style={{
                 display: "flex", flexDirection: "column", alignItems: "center",
-                gap: "6px", cursor: "pointer", flexShrink: 0, width: "64px",
+                gap: "6px", cursor: "pointer", flexShrink: 0, width: "70px",
             }}
         >
             <div
@@ -101,7 +101,7 @@ function StoryBubble({
 
             <span style={{
                 fontSize: "0.70rem", color: "var(--text-secondary)",
-                maxWidth: "60px", overflow: "hidden", textOverflow: "ellipsis",
+                maxWidth: "70px", overflow: "hidden", textOverflow: "ellipsis",
                 whiteSpace: "nowrap", textAlign: "center"
             }}>
                 {label}

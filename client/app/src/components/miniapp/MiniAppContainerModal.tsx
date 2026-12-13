@@ -30,9 +30,20 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
     const { t } = useTranslation();
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const [blobUrl, setBlobUrl] = useState<string>('');
-    const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+    const [isMobile, setIsMobile] = useState<boolean>(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
+    const [isFullscreen, setIsFullscreen] = useState<boolean>(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
     const [showPermissionsModal, setShowPermissionsModal] = useState<boolean>(false);
     const [dynamicTitle, setDynamicTitle] = useState<string>(bundle.manifest.name);
+
+    useEffect(() => {
+        const onResize = () => {
+            const mobile = window.innerWidth < 768;
+            setIsMobile(mobile);
+            if (mobile) setIsFullscreen(true);
+        };
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, []);
     
     // Granted permissions state
     const [grantedPermissions, setGrantedPermissions] = useState<Set<RedPermissionScope>>(() => {
@@ -197,7 +208,7 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                 backdropFilter: "blur(24px)",
                 WebkitBackdropFilter: "blur(24px)",
                 display: "flex",
-                alignItems: "center",
+                alignItems: isFullscreen ? "stretch" : "center",
                 justifyContent: "center",
                 padding: isFullscreen ? "0" : "clamp(6px, 1.5vh, 12px)",
                 userSelect: "none",
@@ -209,21 +220,23 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                 style={{
                     width: "100%",
                     maxWidth: isFullscreen ? "100vw" : "1024px",
-                    height: isFullscreen ? "100vh" : "92vh",
-                    maxHeight: isFullscreen ? "100vh" : "880px",
+                    height: isFullscreen ? "100dvh" : "92dvh",
+                    maxHeight: isFullscreen ? "100dvh" : "880px",
                     borderRadius: isFullscreen ? "0" : "20px",
-                    boxShadow: "0 16px 50px rgba(0,0,0,0.85), 0 0 30px rgba(0, 229, 255, 0.15)",
+                    boxShadow: isFullscreen ? "none" : "0 16px 50px rgba(0,0,0,0.85), 0 0 30px rgba(0, 229, 255, 0.15)",
                     display: "flex",
                     flexDirection: "column",
                     overflow: "hidden",
                     border: isFullscreen ? "none" : "1.5px solid rgba(0, 229, 255, 0.35)",
                     background: "linear-gradient(180deg, rgba(14,18,34,0.98) 0%, rgba(6,8,16,0.99) 100%)",
-                    margin: "auto",
+                    margin: isFullscreen ? "0" : "auto",
+                    paddingTop: isFullscreen ? "var(--safe-top, 0px)" : "0",
+                    paddingBottom: isFullscreen ? "var(--safe-bottom, 0px)" : "0",
                 }}
             >
                 {/* ── HEADER TÁCTICO DEL SANDBOX CON PROTECCIÓN DE ANCHO ── */}
                 <div style={{
-                    padding: "10px 14px",
+                    padding: isMobile ? "8px 10px" : "10px 14px",
                     background: "rgba(6, 8, 16, 0.95)",
                     borderBottom: "1px solid rgba(255, 255, 255, 0.12)",
                     display: "flex",
@@ -232,30 +245,34 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                     gap: "8px",
                     flexShrink: 0,
                 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, flex: "1 1 auto" }}>
-                        <div style={{ width: "36px", height: "36px", borderRadius: "10px", background: "rgba(0, 0, 0, 0.6)", border: "1px solid rgba(255, 255, 255, 0.15)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.2rem", flexShrink: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: isMobile ? "8px" : "10px", minWidth: 0, flex: "1 1 auto" }}>
+                        <div style={{ width: isMobile ? "32px" : "36px", height: isMobile ? "32px" : "36px", borderRadius: "10px", background: "rgba(0, 0, 0, 0.6)", border: "1px solid rgba(255, 255, 255, 0.15)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: isMobile ? "1.05rem" : "1.2rem", flexShrink: 0 }}>
                             {bundle.manifest.icon || '📱'}
                         </div>
-                        <div style={{ minWidth: 0, overflow: "hidden" }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                                <h2 style={{ fontSize: "0.90rem", fontWeight: 900, color: "#FFFFFF", letterSpacing: "0.5px", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "160px" }}>
+                        <div style={{ minWidth: 0, overflow: "hidden", flex: 1 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                                <h2 style={{ fontSize: isMobile ? "0.86rem" : "0.90rem", fontWeight: 900, color: "#FFFFFF", letterSpacing: "0.3px", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: isMobile ? "none" : "240px" }}>
                                     {dynamicTitle}
                                 </h2>
-                                <span style={{ fontSize: "0.62rem", padding: "1px 5px", background: "rgba(0, 229, 255, 0.15)", border: "1px solid rgba(0, 229, 255, 0.5)", color: "var(--accent-cyan)", borderRadius: "4px", fontFamily: "JetBrains Mono, monospace", fontWeight: 800 }}>
+                                <span style={{ fontSize: "0.60rem", padding: "1px 5px", background: "rgba(0, 229, 255, 0.15)", border: "1px solid rgba(0, 229, 255, 0.5)", color: "var(--accent-cyan)", borderRadius: "4px", fontFamily: "JetBrains Mono, monospace", fontWeight: 800, flexShrink: 0 }}>
                                     v{bundle.manifest.version}
                                 </span>
-                                <span style={{ fontSize: "0.60rem", padding: "1px 5px", background: "rgba(0, 230, 118, 0.15)", border: "1px solid rgba(0, 230, 118, 0.5)", color: "var(--accent-emerald)", borderRadius: "6px", fontFamily: "JetBrains Mono, monospace", fontWeight: 800 }}>
-                                    🛡️ {t('sovereign_store_modal.sandbox_isolated')}
-                                </span>
+                                {!isMobile && (
+                                    <span style={{ fontSize: "0.60rem", padding: "1px 5px", background: "rgba(0, 230, 118, 0.15)", border: "1px solid rgba(0, 230, 118, 0.5)", color: "var(--accent-emerald)", borderRadius: "6px", fontFamily: "JetBrains Mono, monospace", fontWeight: 800, flexShrink: 0 }}>
+                                        🛡️ {t('sovereign_store_modal.sandbox_isolated')}
+                                    </span>
+                                )}
                             </div>
-                            <p 
-                                onClick={() => copyToClipboard(bundle.manifest.id, 'App ID')}
-                                style={{ fontSize: "0.65rem", color: "var(--text-muted)", fontFamily: "JetBrains Mono, monospace", margin: "2px 0 0 0", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
-                                title="Clic para copiar App ID"
-                            >
-                                <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{bundle.manifest.id}</span>
-                                <span style={{ opacity: 0.6, flexShrink: 0 }}>📋</span>
-                            </p>
+                            {!isMobile && (
+                                <p 
+                                    onClick={() => copyToClipboard(bundle.manifest.id, 'App ID')}
+                                    style={{ fontSize: "0.65rem", color: "var(--text-muted)", fontFamily: "JetBrains Mono, monospace", margin: "2px 0 0 0", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                                    title="Clic para copiar App ID"
+                                >
+                                    <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{bundle.manifest.id}</span>
+                                    <span style={{ opacity: 0.6, flexShrink: 0 }}>📋</span>
+                                </p>
+                            )}
                         </div>
                     </div>
 
@@ -268,12 +285,15 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                                 setShowPermissionsModal(!showPermissionsModal);
                             }}
                             style={{
-                                padding: "6px 10px",
+                                padding: isMobile ? "0" : "6px 10px",
+                                width: isMobile ? "36px" : "auto",
+                                height: isMobile ? "36px" : "auto",
                                 borderRadius: "8px",
                                 fontSize: "0.72rem",
                                 fontWeight: 800,
                                 display: "flex",
                                 alignItems: "center",
+                                justifyContent: "center",
                                 gap: "4px",
                                 cursor: "pointer",
                                 border: showPermissionsModal ? "1px solid var(--accent-emerald)" : "1px solid rgba(255, 255, 255, 0.15)",
@@ -282,15 +302,20 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                             }}
                             title="Gestionar permisos del sandbox"
                         >
-                            <span>🛡️ Permisos</span>
-                            <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "var(--accent-emerald)" }}></span>
+                            <span>{isMobile ? '🛡️' : '🛡️ Permisos'}</span>
+                            {!isMobile && <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "var(--accent-emerald)" }}></span>}
                         </button>
 
                         <button
                             type="button"
                             onClick={handleReload}
                             style={{
-                                padding: "6px 8px",
+                                width: isMobile ? "36px" : "auto",
+                                height: isMobile ? "36px" : "auto",
+                                padding: isMobile ? "0" : "6px 8px",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
                                 background: "rgba(255, 255, 255, 0.06)",
                                 border: "1px solid rgba(255, 255, 255, 0.14)",
                                 borderRadius: "8px",
@@ -302,24 +327,26 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                             🔄
                         </button>
 
-                        <button
-                            type="button"
-                            onClick={() => {
-                                TacticalAudioEngine.playTap();
-                                setIsFullscreen(!isFullscreen);
-                            }}
-                            style={{
-                                padding: "6px 8px",
-                                background: "rgba(255, 255, 255, 0.06)",
-                                border: "1px solid rgba(255, 255, 255, 0.14)",
-                                borderRadius: "8px",
-                                color: "#FFFFFF",
-                                cursor: "pointer"
-                            }}
-                            title={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
-                        >
-                            {isFullscreen ? '🗗' : '🗖'}
-                        </button>
+                        {!isMobile && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    TacticalAudioEngine.playTap();
+                                    setIsFullscreen(!isFullscreen);
+                                }}
+                                style={{
+                                    padding: "6px 8px",
+                                    background: "rgba(255, 255, 255, 0.06)",
+                                    border: "1px solid rgba(255, 255, 255, 0.14)",
+                                    borderRadius: "8px",
+                                    color: "#FFFFFF",
+                                    cursor: "pointer"
+                                }}
+                                title={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
+                            >
+                                {isFullscreen ? '🗗' : '🗖'}
+                            </button>
+                        )}
 
                         <button
                             type="button"
@@ -328,12 +355,17 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                                 onClose();
                             }}
                             style={{
-                                padding: "6px 10px",
+                                width: isMobile ? "36px" : "auto",
+                                height: isMobile ? "36px" : "auto",
+                                padding: isMobile ? "0" : "6px 10px",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
                                 background: "rgba(232, 33, 58, 0.2)",
                                 border: "1px solid var(--accent-crimson)",
                                 borderRadius: "8px",
                                 color: "#FF8599",
-                                fontSize: "0.80rem",
+                                fontSize: "0.85rem",
                                 fontWeight: 900,
                                 cursor: "pointer",
                             }}
@@ -355,10 +387,19 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                         gap: "6px",
                         alignItems: "center",
                         fontSize: "0.72rem",
-                        maxHeight: "140px",
+                        maxHeight: "160px",
                         overflowY: "auto",
                         flexShrink: 0,
                     }}>
+                        {isMobile && (
+                            <div
+                                onClick={() => copyToClipboard(bundle.manifest.id, 'App ID')}
+                                style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "0.66rem", color: "var(--accent-cyan)", fontFamily: "JetBrains Mono, monospace", paddingBottom: "4px", borderBottom: "1px solid rgba(255,255,255,0.08)", cursor: "pointer" }}
+                            >
+                                <span>🛡️ {bundle.manifest.id}</span>
+                                <span>📋</span>
+                            </div>
+                        )}
                         <span style={{ fontWeight: 800, color: "var(--text-secondary)", marginRight: "6px", fontFamily: "JetBrains Mono, monospace" }}>Permisos:</span>
                         {bundle.manifest.permissions.map(scope => {
                             const isGranted = grantedPermissions.has(scope);

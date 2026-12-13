@@ -1,5 +1,12 @@
 # Changelog
 
+## [126.4.4] - 2026-12-13
+### Fixed & Improved
+- **Tablet Android 15 Darkening & Onboarding (`AuthWall.tsx`, `MainActivity.java`, `DigitalContractGateModal.tsx`, `globals.css`):** Added `isNativeRef` guard in `handleResize` so Android tablets never jump to Desktop Web layout, disabled `setAlgorithmicDarkeningAllowed(false)` on API 33+, serialized `onResume()` system permission dialogs, added safe inset handling (`WindowCompat`/`WindowInsetsCompat`), conditional scanner cleanup, and improved PIN keypad contrast/sizing.
+- **Mobile Mini-App Hub (`SovereignAppStoreModal.tsx`, `MiniAppContainerModal.tsx`, `UniversalCheckoutModal.tsx`):** Edge-to-edge `100dvh` mobile layout (`< 640px`), compact 48px container header, scrollable nowrap tabs, vertical `Editor / Vista Previa` toggle in Creator, and `92dvh` checkout sheet.
+- **Shell Mobile & Tablet Polish (`StatusHeader.tsx`, `SidebarHeader.tsx`, `Sidebar.tsx`, `StoriesBar.tsx`, `TacticalCommandCenter.tsx`, `FamiliarSettingsView.tsx`, `StatusView.tsx`, `WorkspaceScreens.tsx`):** Compact `OLED`/`NVG`/`SOLAR`/`ECO` labels on `< 440px`, hid empty-state FAB overlap, widened `Mi Historia` bubble, added C4ISR Mini-App quick-launch card, and applied `--safe-top` / `--safe-bottom` insets.
+- **Release Integrity:** Public APK `red-v126.4.4-release.apk` (`SHA-256: 6A4F9A765F1CCCC463692755F376F6B79FEBC5BD24C78012F91876FFDEFD785D`) verified `42/42` via `check_release_integrity.js --strict`.
+
 ## [126.4.3] - 2026-12-13
 ### Fixed
 - **Mobile Sidebar Header (`SidebarHeader.tsx`):** Replaced fixed `height: "56px"` with `minHeight: "56px"`, adjusted vertical padding (`6px 14px`), and added single-line truncation on the mesh status row (`Malla activa (...) · LEO AOS`) to prevent nickname clipping against the top bar on narrow Android screens.

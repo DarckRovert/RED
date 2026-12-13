@@ -126,6 +126,7 @@ html {
   font-size: 16px;
   -webkit-text-size-adjust: 100%;
   background-color: var(--bg-void);
+  color-scheme: dark;
   scroll-behavior: smooth;
 }
 
@@ -1994,7 +1995,17 @@ body.mode-defcon-survival {
   }
 }
 
+.status-label-short {
+  display: none;
+}
+
 @media (max-width: 440px) {
+  .status-label-full {
+    display: none !important;
+  }
+  .status-label-short {
+    display: inline !important;
+  }
   .status-label-truncate {
     max-width: 74px;
     overflow: hidden;

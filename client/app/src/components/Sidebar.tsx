@@ -756,36 +756,38 @@ export default function Sidebar() {
             </div>
 
             {/* ── WhatsApp-Style Floating Action Button (New Chat / Add Contact) ── */}
-            <button
-                onClick={() => setAddContactOpen(true)}
-                style={{
-                    position: "absolute",
-                    bottom: "calc(76px + env(safe-area-inset-bottom, 0px))",
-                    right: "18px",
-                    width: "56px",
-                    height: "56px",
-                    borderRadius: isFamiliar ? "50%" : "16px",
-                    background: isFamiliar ? "#00A884" : "linear-gradient(135deg, #00E676 0%, #00B368 100%)",
-                    color: "#FFFFFF",
-                    border: "none",
-                    boxShadow: isFamiliar ? "0 4px 14px rgba(0, 0, 0, 0.4)" : "0 8px 24px rgba(0, 230, 118, 0.45), 0 0 12px rgba(0, 230, 118, 0.3)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                    zIndex: 30,
-                    transition: "all 0.2s ease"
-                }}
-                onMouseEnter={e => {
-                    if (isFamiliar) e.currentTarget.style.background = "#02906f";
-                }}
-                onMouseLeave={e => {
-                    if (isFamiliar) e.currentTarget.style.background = "#00A884";
-                }}
-                title="Nuevo Chat / Agregar Contacto"
-            >
-                <TacIcon name="chats" size={24} color="#FFFFFF" />
-            </button>
+            {!(activeTab === "chats" && filteredConvs.length === 0) && (
+                <button
+                    onClick={() => setAddContactOpen(true)}
+                    style={{
+                        position: "absolute",
+                        bottom: "calc(18px + env(safe-area-inset-bottom, 0px))",
+                        right: "18px",
+                        width: "54px",
+                        height: "54px",
+                        borderRadius: isFamiliar ? "50%" : "16px",
+                        background: isFamiliar ? "#00A884" : "linear-gradient(135deg, #00E676 0%, #00B368 100%)",
+                        color: "#FFFFFF",
+                        border: "none",
+                        boxShadow: isFamiliar ? "0 4px 14px rgba(0, 0, 0, 0.4)" : "0 8px 24px rgba(0, 230, 118, 0.45), 0 0 12px rgba(0, 230, 118, 0.3)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        cursor: "pointer",
+                        zIndex: 30,
+                        transition: "all 0.2s ease"
+                    }}
+                    onMouseEnter={e => {
+                        if (isFamiliar) e.currentTarget.style.background = "#02906f";
+                    }}
+                    onMouseLeave={e => {
+                        if (isFamiliar) e.currentTarget.style.background = "#00A884";
+                    }}
+                    title="Nuevo Chat / Agregar Contacto"
+                >
+                    <TacIcon name="chats" size={24} color="#FFFFFF" />
+                </button>
+            )}
 
 
             {/* Modal para Nuevo Chat / Contactos (Estilo WhatsApp) */}

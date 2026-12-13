@@ -142,7 +142,7 @@ export const TacticalCommandCenter: React.FC = () => {
                 if (saved) return JSON.parse(saved);
             } catch {}
         }
-        return ["channels", "walkie", "offGridCompass", "vitalScan", "nearby", "idVault", "aiCopilot", "appStore"];
+        return ["appStore", "channels", "walkie", "offGridCompass", "vitalScan", "nearby", "idVault", "aiCopilot"];
     });
 
     const toggleFavorite = (e: React.MouseEvent, modId: string) => {
@@ -901,37 +901,37 @@ export const TacticalCommandCenter: React.FC = () => {
                 display: 'flex', flexDirection: 'column', gap: '10px',
                 flexShrink: 0, zIndex: 10
             }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 auto' }}>
                         {currentScreen === 'commandCenter' && (
                             <button
                                 onClick={() => { TacticalAudioEngine.playTap(); goBack(); }}
                                 className="btn-icon"
-                                style={{ width: '36px', height: '36px', color: '#00E5FF' }}
+                                style={{ width: '36px', height: '36px', color: '#00E5FF', flexShrink: 0 }}
                                 title="Volver"
                             >
                                 <TacIcon name="arrow-left" size={18} color="#00E5FF" />
                             </button>
                         )}
                         <div style={{
-                            width: '38px', height: '38px', borderRadius: '12px',
+                            width: '36px', height: '36px', borderRadius: '10px', flexShrink: 0,
                             background: 'rgba(0, 229, 255, 0.15)', border: '1px solid rgba(0, 229, 255, 0.4)',
                             display: 'flex', alignItems: 'center', justifyContent: 'center',
                             boxShadow: '0 0 15px rgba(0, 229, 255, 0.2)'
                         }}>
-                            <TacIcon name="tools" size={20} color="#00E5FF" />
+                            <TacIcon name="tools" size={18} color="#00E5FF" />
                         </div>
-                        <div>
-                            <h1 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900, letterSpacing: '0.8px', color: '#FFFFFF' }}>
+                        <div style={{ minWidth: 0, overflow: 'hidden' }}>
+                            <h1 style={{ margin: 0, fontSize: 'clamp(0.86rem, 3.6vw, 1.05rem)', fontWeight: 900, letterSpacing: '0.4px', color: '#FFFFFF', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                 CENTRO DE COMANDO C4ISR
                             </h1>
-                            <p style={{ margin: 0, fontSize: '0.68rem', color: 'var(--accent-cyan, #00E5FF)', fontWeight: 800 }}>
+                            <p style={{ margin: 0, fontSize: '0.66rem', color: 'var(--accent-cyan, #00E5FF)', fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                 SOVEREIGN MESH OPERATIONAL MATRIX
                             </p>
                         </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                         <button
                             onClick={() => { TacticalAudioEngine.playTap(); setIsSearchOpen(true); }}
                             style={{
@@ -974,7 +974,7 @@ export const TacticalCommandCenter: React.FC = () => {
 
                 {/* Telemetry HUD Bar */}
                 <div style={{
-                    display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px',
+                    display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))', gap: '6px',
                     background: 'rgba(0, 0, 0, 0.5)', padding: '8px', borderRadius: '12px',
                     border: '1px solid rgba(255, 255, 255, 0.08)'
                 }}>
@@ -1050,13 +1050,49 @@ export const TacticalCommandCenter: React.FC = () => {
 
             {/* Grid de Módulos */}
             <div className="scroll-container" style={{
-                flex: 1, minHeight: 0, padding: '16px 16px 80px 16px', overflowY: 'auto',
+                flex: 1, minHeight: 0, padding: '14px 14px 80px 14px', overflowY: 'auto',
                 WebkitOverflowScrolling: 'touch',
                 overscrollBehaviorY: 'contain',
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-                gap: '14px', alignContent: 'start'
+                gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))',
+                gap: '12px', alignContent: 'start'
             }}>
+                {activeDomain === 'favs' && !searchQuery.trim() && (
+                    <div
+                        onClick={() => {
+                            TacticalAudioEngine.playTap();
+                            navigate('appStore');
+                        }}
+                        style={{
+                            gridColumn: '1 / -1',
+                            background: 'linear-gradient(135deg, rgba(0, 230, 118, 0.16) 0%, rgba(0, 229, 255, 0.12) 100%)',
+                            border: '1.5px solid rgba(0, 230, 118, 0.45)',
+                            borderRadius: '14px',
+                            padding: '14px 16px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '12px',
+                            cursor: 'pointer',
+                            boxShadow: '0 6px 20px rgba(0, 230, 118, 0.12)',
+                        }}
+                    >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                            <span style={{ fontSize: '1.6rem', flexShrink: 0 }}>🏪</span>
+                            <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: '0.92rem', fontWeight: 900, color: '#FFFFFF' }}>
+                                    Abrir Mini-Apps de Campo
+                                </div>
+                                <div style={{ fontSize: '0.72rem', color: 'var(--accent-emerald, #00E676)', marginTop: '2px' }}>
+                                    Acceso directo al catálogo y sandbox operativo
+                                </div>
+                            </div>
+                        </div>
+                        <span style={{ fontSize: '0.78rem', fontWeight: 900, color: '#000', background: 'linear-gradient(135deg, #00E676, #00E5FF)', padding: '7px 12px', borderRadius: '8px', flexShrink: 0 }}>
+                            ABRIR →
+                        </span>
+                    </div>
+                )}
                 {displayedModules.map(mod => {
                     const isFav = favoriteModules.includes(mod.id);
                     return (

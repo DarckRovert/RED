@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useRedStore } from "../store/useRedStore";
 import { CalculatorScreen } from "./CalculatorScreen";
 import { BackupRestoreModal } from "./BackupRestoreModal";
@@ -53,6 +53,7 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
     const [lockoutRemaining, setLockoutRemaining] = useState(0);
 
     // Desktop Web Companion Onboarding State
+    const isNativeRef = useRef(false);
     const [isDesktopWeb, setIsDesktopWeb] = useState(false);
     const [webOnboardingTab, setWebOnboardingTab] = useState<"qr_link" | "independent_pin">("qr_link");
     const [desktopQrDataUrl, setDesktopQrDataUrl] = useState<string>("");
@@ -73,13 +74,14 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
             try {
                 const { Capacitor } = await import("@capacitor/core");
                 if (isMounted) {
-                    const isNative = Capacitor.isNativePlatform();
+                    const isNative = Capacitor.isNativePlatform() || window.location.protocol === "capacitor:";
+                    isNativeRef.current = isNative;
                     const isDesktop = !isNative && typeof window !== "undefined" && window.innerWidth >= 768;
                     setIsDesktopWeb(isDesktop);
                 }
             } catch {
                 if (isMounted) {
-                    const isDesktop = typeof window !== "undefined" && window.innerWidth >= 768;
+                    const isDesktop = !isNativeRef.current && typeof window !== "undefined" && window.innerWidth >= 768;
                     setIsDesktopWeb(isDesktop);
                 }
             }
@@ -87,6 +89,10 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
         checkPlatform();
         const handleResize = () => {
             if (typeof window !== "undefined") {
+                if (isNativeRef.current) {
+                    setIsDesktopWeb(false);
+                    return;
+                }
                 setIsDesktopWeb(window.innerWidth >= 768);
             }
         };
@@ -99,15 +105,19 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
 
     // Limpieza higiénica de cualquier estado de escáner residual al entrar a AuthWall
     useEffect(() => {
-        if (typeof document !== "undefined") {
-            document.documentElement.classList.remove("scanner-active");
-            document.body.classList.remove("scanner-active");
-        }
+        if (typeof document === "undefined") return;
+        const hadScanner =
+            document.documentElement.classList.contains("scanner-active") ||
+            document.body.classList.contains("scanner-active");
+        if (!hadScanner) return;
+
+        document.documentElement.classList.remove("scanner-active");
+        document.body.classList.remove("scanner-active");
         import("@capacitor/core").then(({ Capacitor }) => {
             if (Capacitor.isNativePlatform()) {
                 import("@capacitor-community/barcode-scanner").then(({ BarcodeScanner }) => {
                     BarcodeScanner.showBackground().catch(() => {});
-                    BarcodeScanner.stopScan().catch(() => {});
+                    BarcodeScanner.stopScan({ resolveScan: true } as any).catch(() => {});
                 }).catch(() => {});
             }
         }).catch(() => {});
@@ -354,14 +364,14 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
                     setBiometryType(bioStatus.biometryType);
                 }
 
-                // 3. Auto-Prompt on start if configured and not in disguise mode
+                // 3. Auto-Prompt on start only in unlock mode (never over onboarding/first setup)
                 const status = BiometricLockEngine.getStatus();
                 if (hasMaster && bioStatus.isAvailable && status.isEnabled && status.autoPrompt && localStorage.getItem("red_disguise_mode") !== "true") {
                     setTimeout(() => {
                         if (isMounted && !isAuthenticated) {
                             handleBiometricUnlock();
                         }
-                    }, 350);
+                    }, 500);
                 }
             } catch (e) {
                 console.error("[AuthWall] Init error:", e);
@@ -816,24 +826,27 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
     return (
         <div style={{
             position: "fixed", inset: 0, zIndex: 99999,
-            background: "var(--bg-void)", color: "var(--text-primary)",
-            display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-            padding: "24px 20px", overflowY: "auto"
+            background: "radial-gradient(ellipse at top, #151B2E 0%, #0A0E1A 60%, #060810 100%)",
+            color: "var(--text-primary)",
+            display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start",
+            padding: "calc(16px + var(--safe-top, 0px)) 20px calc(20px + var(--safe-bottom, 0px)) 20px",
+            overflowY: "auto", WebkitOverflowScrolling: "touch"
         }}>
             <div style={{
-                maxWidth: isDesktopWeb ? "780px" : "340px",
+                maxWidth: isDesktopWeb ? "780px" : "360px",
                 width: "100%",
+                margin: "auto 0",
                 display: "flex",
                 flexDirection: isDesktopWeb ? "row" : "column",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: isDesktopWeb ? "44px" : "24px",
-                padding: isDesktopWeb ? "36px 40px" : "0",
-                background: isDesktopWeb ? "rgba(10, 15, 28, 0.75)" : "transparent",
-                border: isDesktopWeb ? "1px solid rgba(0, 229, 255, 0.25)" : "none",
-                borderRadius: isDesktopWeb ? "24px" : "0",
-                boxShadow: isDesktopWeb ? "0 24px 70px rgba(0,0,0,0.85), inset 0 0 30px rgba(0, 229, 255, 0.05)" : "none",
-                backdropFilter: isDesktopWeb ? "blur(20px)" : "none",
+                gap: isDesktopWeb ? "44px" : "clamp(14px, 2.4dvh, 22px)",
+                padding: isDesktopWeb ? "36px 40px" : "20px 18px",
+                background: isDesktopWeb ? "rgba(10, 15, 28, 0.88)" : "rgba(18, 24, 42, 0.72)",
+                border: isDesktopWeb ? "1px solid rgba(0, 229, 255, 0.25)" : "1px solid rgba(255, 255, 255, 0.14)",
+                borderRadius: "24px",
+                boxShadow: "0 24px 64px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255, 255, 255, 0.1)",
+                backdropFilter: "blur(20px)",
             }}>
 
                 {/* Panel Táctico Informativo en Escritorio */}
@@ -888,7 +901,7 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
                 )}
 
                 {/* Contenedor del PIN Pad */}
-                <div style={{ maxWidth: "340px", width: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: "24px" }}>
+                <div style={{ maxWidth: "340px", width: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: "clamp(12px, 2dvh, 22px)" }}>
 
                     {/* Botón para regresar al QR si está en Web Desktop Onboarding */}
                     {isDesktopWeb && mode === "onboarding" && (
@@ -940,7 +953,8 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
                                     width: filled ? "14px" : "10px",
                                     height: filled ? "14px" : "10px",
                                     borderRadius: "50%",
-                                    background: filled ? "var(--accent-crimson-bright)" : "rgba(255,255,255,0.15)",
+                                    background: filled ? "var(--accent-crimson-bright)" : "rgba(255,255,255,0.28)",
+                                    border: filled ? "none" : "1px solid rgba(255,255,255,0.25)",
                                     boxShadow: filled ? "0 0 12px var(--accent-crimson)" : "none",
                                     transition: "all 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275)"
                                 }}
@@ -957,7 +971,7 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
                 )}
 
                 {/* Teclado Numérico Táctico 3x4 */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "14px", width: "100%" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "clamp(8px, 1.5dvh, 14px)", width: "100%" }}>
                     {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((num) => (
                         <button
                             key={num}
@@ -965,11 +979,11 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
                             disabled={loading || lockoutRemaining > 0}
                             className="card-tactical-interactive"
                             style={{
-                                height: "64px", borderRadius: "18px",
+                                height: "clamp(50px, 7.2dvh, 64px)", borderRadius: "18px",
                                 display: "flex", alignItems: "center", justifyContent: "center",
                                 fontSize: "1.4rem", fontWeight: 800, fontFamily: "JetBrains Mono, monospace",
-                                color: "#fff", background: "rgba(255,255,255,0.03)",
-                                border: "1px solid rgba(255,255,255,0.08)",
+                                color: "#FFFFFF", background: "rgba(255,255,255,0.09)",
+                                border: "1px solid rgba(255,255,255,0.2)",
                                 opacity: lockoutRemaining > 0 ? 0.4 : 1
                             }}
                         >
@@ -984,10 +998,10 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
                             disabled={loading || lockoutRemaining > 0}
                             className="card-tactical-interactive"
                             style={{
-                                height: "64px", borderRadius: "18px",
+                                height: "clamp(50px, 7.2dvh, 64px)", borderRadius: "18px",
                                 display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
                                 fontSize: "1.3rem", color: "var(--accent-cyan)",
-                                background: "rgba(0,229,255,0.08)", border: "1px solid rgba(0,229,255,0.3)",
+                                background: "rgba(0,229,255,0.12)", border: "1px solid rgba(0,229,255,0.35)",
                                 cursor: "pointer", gap: "2px"
                             }}
                             title={`Desbloqueo con ${biometryType}`}
@@ -1005,11 +1019,11 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
                         disabled={loading || lockoutRemaining > 0}
                         className="card-tactical-interactive"
                         style={{
-                            height: "64px", borderRadius: "18px",
+                            height: "clamp(50px, 7.2dvh, 64px)", borderRadius: "18px",
                             display: "flex", alignItems: "center", justifyContent: "center",
                             fontSize: "1.4rem", fontWeight: 800, fontFamily: "JetBrains Mono, monospace",
-                            color: "#fff", background: "rgba(255,255,255,0.03)",
-                            border: "1px solid rgba(255,255,255,0.08)",
+                            color: "#FFFFFF", background: "rgba(255,255,255,0.09)",
+                            border: "1px solid rgba(255,255,255,0.2)",
                             opacity: lockoutRemaining > 0 ? 0.4 : 1
                         }}
                     >
@@ -1022,10 +1036,10 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
                         disabled={loading || lockoutRemaining > 0}
                         className="card-tactical-interactive"
                         style={{
-                            height: "64px", borderRadius: "18px",
+                            height: "clamp(50px, 7.2dvh, 64px)", borderRadius: "18px",
                             display: "flex", alignItems: "center", justifyContent: "center",
-                            fontSize: "1.2rem", color: "var(--text-muted)",
-                            background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)"
+                            fontSize: "1.2rem", color: "#E2E8F0",
+                            background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.18)"
                         }}
                         title="Borrar dígito"
                     >

@@ -108,54 +108,55 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
             <div style={{ flexShrink: 0, zIndex: 10, background: "#111B21" }}>
                 {/* ── Top Bar: WhatsApp Web Style ── */}
                 <header style={{
-                    padding: "6px 14px",
+                    padding: "6px 10px 6px 12px",
                     minHeight: "56px",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
+                    gap: "6px",
                     background: "#202C33",
                     borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
                     position: "relative"
                 }}>
                     {/* Left: User Identity */}
                     <div 
-                        style={{ display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", minWidth: 0, flex: "1 1 auto" }} 
+                        style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer", minWidth: 0, flex: "1 1 auto" }} 
                         onClick={() => navigate("idVault")}
                         title="Mi Perfil P2P"
                     >
                         <div style={{
-                            width: 38, height: 38, borderRadius: "50%", flexShrink: 0,
+                            width: 36, height: 36, borderRadius: "50%", flexShrink: 0,
                             display: "flex", alignItems: "center", justifyContent: "center",
-                            fontWeight: 700, color: "#FFFFFF", fontSize: "1rem",
+                            fontWeight: 700, color: "#FFFFFF", fontSize: "0.95rem",
                             ...avatarStyle(identity?.identity_hash || "me")
                         }}>
                             {(identity?.short_id || "O").charAt(0).toUpperCase()}
                         </div>
-                        <div style={{ minWidth: 0, overflow: "hidden" }}>
-                            <div style={{ fontSize: "0.95rem", fontWeight: 600, color: "#E9EDEF", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        <div style={{ minWidth: 0, overflow: "hidden", flex: 1 }}>
+                            <div style={{ fontSize: "0.92rem", fontWeight: 600, color: "#E9EDEF", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                                 {identity?.nickname || "Mi Perfil RED"}
                             </div>
-                            <div style={{ fontSize: "0.72rem", color: "#8696A0", display: "flex", alignItems: "center", gap: "5px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            <div style={{ fontSize: "0.70rem", color: "#8696A0", display: "flex", alignItems: "center", gap: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                                 <span style={{
                                     width: 7, height: 7, borderRadius: "50%", flexShrink: 0,
                                     background: nodeOnline ? "#00A884" : "#FF3355",
                                     display: "inline-block"
                                 }} />
-                                <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                                    {nodeOnline ? `Malla activa (${peerCount})` : "Desconectado"}
-                                    {satAos && <> · <TacIcon name="satellite" size={11} color="#00A884" /> LEO AOS</>}
+                                <span style={{ display: "inline-flex", alignItems: "center", gap: "3px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                    {nodeOnline ? `Malla (${peerCount})` : "Desconectado"}
+                                    {satAos && <> · <TacIcon name="satellite" size={11} color="#00A884" /> LEO</>}
                                 </span>
                             </div>
                         </div>
                     </div>
 
                     {/* Right: Authentic Action Icons */}
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0, position: "relative" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "2px", flexShrink: 0, position: "relative" }}>
                         {/* QR Code Exchange Icon */}
                         <button
                             onClick={() => setQrModalOpen(true)}
                             style={{
-                                width: 38, height: 38, borderRadius: "50%",
+                                width: 34, height: 34, borderRadius: "50%",
                                 background: "transparent", border: "none",
                                 color: "#AEBAC1", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
                                 transition: "background 0.15s ease"
@@ -164,14 +165,14 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
                             onMouseLeave={e => e.currentTarget.style.background = "transparent"}
                             title="Mi Código QR / Escanear"
                         >
-                            <TacIcon name="qr" size={19} color="#AEBAC1" />
+                            <TacIcon name="qr" size={18} color="#AEBAC1" />
                         </button>
 
                         {/* Status / Stories icon */}
                         <button
                             onClick={() => setStoryModal("creator")}
                             style={{
-                                width: 38, height: 38, borderRadius: "50%",
+                                width: 34, height: 34, borderRadius: "50%",
                                 background: "transparent", border: "none",
                                 color: "#AEBAC1", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
                                 transition: "background 0.15s ease"
@@ -180,14 +181,14 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
                             onMouseLeave={e => e.currentTarget.style.background = "transparent"}
                             title="Estados / Historias"
                         >
-                            <TacIcon name="status" size={19} color="#AEBAC1" />
+                            <TacIcon name="status" size={18} color="#AEBAC1" />
                         </button>
 
                         {/* New Chat FAB icon */}
                         <button
                             onClick={() => setAddContactOpen(true)}
                             style={{
-                                width: 38, height: 38, borderRadius: "50%",
+                                width: 34, height: 34, borderRadius: "50%",
                                 background: "transparent", border: "none",
                                 color: "#AEBAC1", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
                                 transition: "background 0.15s ease"
@@ -196,18 +197,18 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
                             onMouseLeave={e => e.currentTarget.style.background = "transparent"}
                             title="Nuevo Chat"
                         >
-                            <TacIcon name="chats" size={19} color="#AEBAC1" />
+                            <TacIcon name="chats" size={18} color="#AEBAC1" />
                         </button>
 
                         {/* 3-Dots Menu */}
                         <button
                             onClick={() => setQuickMenuOpen(m => !m)}
                             style={{
-                                width: 38, height: 38, borderRadius: "50%",
+                                width: 34, height: 34, borderRadius: "50%",
                                 background: quickMenuOpen ? "rgba(255,255,255,0.08)" : "transparent",
                                 border: "none", color: "#AEBAC1",
                                 cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
-                                fontSize: "1.2rem", transition: "background 0.15s ease"
+                                fontSize: "1.1rem", transition: "background 0.15s ease"
                             }}
                             onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,0.06)"}
                             onMouseLeave={e => {
@@ -367,7 +368,8 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
 
                 {/* ── Filter Pills: WhatsApp Rounded ── */}
                 <div style={{
-                    display: "flex", gap: "8px", overflowX: "auto", padding: "8px 14px 8px 14px",
+                    display: "flex", gap: "8px", overflowX: "auto", padding: "8px 18px 8px 14px",
+                    WebkitOverflowScrolling: "touch",
                     scrollbarWidth: "none", msOverflowStyle: "none",
                     borderBottom: "1px solid rgba(255, 255, 255, 0.06)"
                 }}>

@@ -236,6 +236,15 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [meshDiscoveredApps, setMeshDiscoveredApps] = useState<MeshDiscoveredApp[]>([]);
     const [rawImportText, setRawImportText] = useState<string>('');
+    const [isMobile, setIsMobile] = useState<boolean>(() => typeof window !== 'undefined' ? window.innerWidth < 640 : false);
+    const [creatorMobileView, setCreatorMobileView] = useState<'editor' | 'preview'>('editor');
+
+    useEffect(() => {
+        const onResize = () => setIsMobile(window.innerWidth < 640);
+        onResize();
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, []);
 
     // Creator State
     const [selectedTemplateKey, setSelectedTemplateKey] = useState<string>('bazaar');
@@ -583,12 +592,17 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
     };
 
     const filteredApps = useMemo(() => {
-        return appsList.filter(entry => {
+        const list = appsList.filter(entry => {
             const matchesCategory = selectedCategory === 'all' || entry.manifest.category === selectedCategory;
             const matchesSearch = entry.manifest.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
                                   entry.manifest.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
                                   entry.manifest.id.toLowerCase().includes(searchQuery.toLowerCase());
             return matchesCategory && matchesSearch;
+        });
+        return [...list].sort((a, b) => {
+            const aCorp = a.manifest.distribution === 'corporate-vs' ? 0 : 1;
+            const bCorp = b.manifest.distribution === 'corporate-vs' ? 0 : 1;
+            return aCorp - bCorp;
         });
     }, [appsList, selectedCategory, searchQuery]);
 
@@ -598,77 +612,85 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                 position: "fixed",
                 inset: 0,
                 zIndex: 9999,
-                background: "rgba(2, 4, 10, 0.90)",
+                background: "rgba(2, 4, 10, 0.94)",
                 backdropFilter: "blur(24px)",
                 WebkitBackdropFilter: "blur(24px)",
                 display: "flex",
-                alignItems: "center",
+                alignItems: isMobile ? "stretch" : "center",
                 justifyContent: "center",
-                padding: "12px",
+                padding: isMobile ? "0" : "12px",
                 userSelect: "none"
             }}
         >
             <div 
                 style={{
                     width: "100%",
-                    maxWidth: "1040px",
-                    height: "92vh",
-                    maxHeight: "880px",
-                    borderRadius: "20px",
-                    boxShadow: "0 16px 50px rgba(0,0,0,0.85), 0 0 30px rgba(0, 230, 118, 0.15)",
+                    maxWidth: isMobile ? "100vw" : "1040px",
+                    height: isMobile ? "100dvh" : "92dvh",
+                    maxHeight: isMobile ? "100dvh" : "880px",
+                    borderRadius: isMobile ? "0" : "20px",
+                    boxShadow: isMobile ? "none" : "0 16px 50px rgba(0,0,0,0.85), 0 0 30px rgba(0, 230, 118, 0.15)",
                     display: "flex",
                     flexDirection: "column",
                     overflow: "hidden",
-                    border: "1.5px solid rgba(0, 230, 118, 0.35)",
-                    background: "linear-gradient(180deg, rgba(14,18,34,0.98) 0%, rgba(6,8,16,0.99) 100%)"
+                    border: isMobile ? "none" : "1.5px solid rgba(0, 230, 118, 0.35)",
+                    background: "linear-gradient(180deg, rgba(14,18,34,0.98) 0%, rgba(6,8,16,0.99) 100%)",
+                    paddingTop: isMobile ? "var(--safe-top, 0px)" : "0",
+                    paddingBottom: isMobile ? "var(--safe-bottom, 0px)" : "0",
                 }}
             >
                 {/* ── HEADER TÁCTICO DE ALTO IMPACTO ── */}
-                <div style={{ padding: "12px 16px", background: "rgba(6, 8, 16, 0.95)", borderBottom: "1px solid rgba(255, 255, 255, 0.12)", display: "flex", flexWrap: "wrap", gap: "12px", justifyContent: "space-between", alignItems: "center" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                        <div style={{ width: "40px", height: "40px", borderRadius: "12px", background: "linear-gradient(135deg, rgba(0,230,118,0.2) 0%, rgba(0,229,255,0.2) 100%)", border: "1px solid rgba(0,230,118,0.4)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.4rem", boxShadow: "0 0 15px rgba(0,230,118,0.2)" }}>
+                <div style={{ padding: isMobile ? "10px 12px" : "12px 16px", background: "rgba(6, 8, 16, 0.95)", borderBottom: "1px solid rgba(255, 255, 255, 0.12)", display: "flex", flexWrap: "nowrap", gap: "8px", justifyContent: "space-between", alignItems: "center" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: isMobile ? "8px" : "12px", minWidth: 0, flex: "1 1 auto" }}>
+                        <div style={{ width: isMobile ? "34px" : "40px", height: isMobile ? "34px" : "40px", borderRadius: "10px", background: "linear-gradient(135deg, rgba(0,230,118,0.2) 0%, rgba(0,229,255,0.2) 100%)", border: "1px solid rgba(0,230,118,0.4)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: isMobile ? "1.15rem" : "1.4rem", boxShadow: "0 0 15px rgba(0,230,118,0.2)", flexShrink: 0 }}>
                             🏬
                         </div>
-                        <div>
-                            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                <h2 style={{ fontSize: "1rem", fontWeight: 900, color: "#FFFFFF", letterSpacing: "0.5px", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                                    {t('sovereign_store_modal.title')}
-                                    <span style={{ fontSize: "0.65rem", padding: "2px 6px", background: "rgba(0, 230, 118, 0.15)", border: "1px solid rgba(0, 230, 118, 0.5)", color: "var(--accent-emerald)", borderRadius: "4px", fontFamily: "JetBrains Mono, monospace", fontWeight: 800 }}>
+                        <div style={{ minWidth: 0, overflow: "hidden" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                                <h2 style={{ fontSize: isMobile ? "0.92rem" : "1rem", fontWeight: 900, color: "#FFFFFF", letterSpacing: "0.3px", margin: 0, display: "flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                    <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{t('sovereign_store_modal.title')}</span>
+                                    <span style={{ fontSize: "0.62rem", padding: "1px 5px", background: "rgba(0, 230, 118, 0.15)", border: "1px solid rgba(0, 230, 118, 0.5)", color: "var(--accent-emerald)", borderRadius: "4px", fontFamily: "JetBrains Mono, monospace", fontWeight: 800, flexShrink: 0 }}>
                                         {`v${RED_VERSION}`}
                                     </span>
                                 </h2>
                             </div>
-                            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.72rem", color: "var(--text-muted)", fontFamily: "JetBrains Mono, monospace", marginTop: "2px" }}>
-                                <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "var(--accent-emerald)", display: "inline-block" }}></span>
-                                <span style={{ maxWidth: "160px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{userDid}</span>
-                                <span>•</span>
-                                <span style={{ color: "var(--accent-cyan)", fontWeight: 700 }}>{appsList.length} dApps</span>
+                            <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.68rem", color: "var(--text-muted)", fontFamily: "JetBrains Mono, monospace", marginTop: "2px" }}>
+                                <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "var(--accent-emerald)", display: "inline-block", flexShrink: 0 }}></span>
+                                {!isMobile && (
+                                    <>
+                                        <span style={{ maxWidth: "160px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{userDid}</span>
+                                        <span>•</span>
+                                    </>
+                                )}
+                                <span style={{ color: "var(--accent-cyan)", fontWeight: 700 }}>{appsList.length} Mini-Apps</span>
                             </div>
                         </div>
                     </div>
 
                     {/* Header Action Buttons */}
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                TacticalAudioEngine.playTap();
-                                setActiveTab(activeTab === 'creator' ? 'catalog' : 'creator');
-                            }}
-                            style={{
-                                padding: "6px 14px",
-                                borderRadius: "10px",
-                                fontSize: "0.78rem",
-                                fontWeight: 900,
-                                cursor: "pointer",
-                                border: "none",
-                                background: activeTab === 'creator' ? "var(--accent-emerald)" : "linear-gradient(135deg, #00E676 0%, #00E5FF 100%)",
-                                color: "#000000",
-                                boxShadow: "0 0 12px rgba(0, 230, 118, 0.3)"
-                            }}
-                        >
-                            <span>{activeTab === 'creator' ? '📦 Ver Catálogo' : '➕ Crear Mini-App'}</span>
-                        </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+                        {!isMobile && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    TacticalAudioEngine.playTap();
+                                    setActiveTab(activeTab === 'creator' ? 'catalog' : 'creator');
+                                }}
+                                style={{
+                                    padding: "6px 14px",
+                                    borderRadius: "10px",
+                                    fontSize: "0.78rem",
+                                    fontWeight: 900,
+                                    cursor: "pointer",
+                                    border: "none",
+                                    background: activeTab === 'creator' ? "var(--accent-emerald)" : "linear-gradient(135deg, #00E676 0%, #00E5FF 100%)",
+                                    color: "#000000",
+                                    boxShadow: "0 0 12px rgba(0, 230, 118, 0.3)"
+                                }}
+                            >
+                                <span>{activeTab === 'creator' ? '📦 Ver Catálogo' : '➕ Crear Mini-App'}</span>
+                            </button>
+                        )}
                         <button
                             type="button"
                             onClick={() => {
@@ -676,14 +698,14 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                                 onClose();
                             }}
                             style={{
-                                background: "rgba(255, 255, 255, 0.08)",
-                                border: "1px solid rgba(255, 255, 255, 0.15)",
+                                background: "rgba(255, 255, 255, 0.1)",
+                                border: "1px solid rgba(255, 255, 255, 0.18)",
                                 color: "#FFFFFF",
-                                width: "32px",
-                                height: "32px",
-                                borderRadius: "8px",
+                                width: isMobile ? "38px" : "32px",
+                                height: isMobile ? "38px" : "32px",
+                                borderRadius: "10px",
                                 cursor: "pointer",
-                                fontSize: "0.9rem",
+                                fontSize: "0.95rem",
                                 fontWeight: 900
                             }}
                             title="Cerrar tienda"
@@ -696,11 +718,11 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                 {/* ── HUD DE TELEMETRÍA TÁCTICA SUPERIOR ── */}
                 {getActiveEditionMeta() && (
                     <div style={{
-                        padding: "7px 16px",
+                        padding: isMobile ? "5px 12px" : "7px 16px",
                         background: "rgba(234, 179, 8, 0.12)",
                         borderBottom: "1px solid rgba(234, 179, 8, 0.35)",
                         color: "#FDE047",
-                        fontSize: "0.72rem",
+                        fontSize: "0.70rem",
                         fontFamily: "JetBrains Mono, monospace",
                         display: "flex",
                         alignItems: "center",
@@ -708,62 +730,72 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                         gap: "8px",
                         flexWrap: "wrap"
                     }}>
-                        <span>🏢 <strong>Edición Corporativa:</strong> {getActiveEditionMeta()?.companyName} (RUC {getActiveEditionMeta()?.ruc})</span>
-                        <span style={{ opacity: 0.9 }}>{getActiveEditionMeta()?.licenseNotice}</span>
-                    </div>
-                )}
-                <div style={{
-                    padding: "6px 16px",
-                    background: "rgba(3, 7, 18, 0.92)",
-                    borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "10px",
-                    fontSize: "0.72rem",
-                    fontFamily: "JetBrains Mono, monospace"
-                }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-                        <span style={{ color: "#E2E8F0", display: "flex", alignItems: "center", gap: "4px" }}>
-                            📦 <strong style={{ color: "var(--accent-emerald)" }}>{appsList.length}</strong> Total
-                        </span>
-                        <span style={{ color: "#94A3B8" }}>|</span>
-                        <span style={{ color: "#94A3B8", display: "flex", alignItems: "center", gap: "4px" }}>
-                            🛡️ <strong style={{ color: "var(--accent-cyan)" }}>{builtinCount}</strong> Oficiales
-                        </span>
-                        <span style={{ color: "#94A3B8" }}>|</span>
-                        <span style={{ color: "#94A3B8", display: "flex", alignItems: "center", gap: "4px" }}>
-                            ⚡ <strong style={{ color: "#FFD700" }}>{sovereignCount}</strong> Soberanas
-                        </span>
-                        {meshDiscoveredApps.length > 0 && (
+                        {isMobile ? (
+                            <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                🏢 <strong>Edición Corporativa:</strong> {getActiveEditionMeta()?.companyName}
+                            </span>
+                        ) : (
                             <>
-                                <span style={{ color: "#94A3B8" }}>|</span>
-                                <span style={{ color: "var(--accent-cyan)", display: "flex", alignItems: "center", gap: "4px", background: "rgba(0, 229, 255, 0.1)", padding: "1px 6px", borderRadius: "4px", border: "1px solid rgba(0, 229, 255, 0.3)" }}>
-                                    📡 <strong>{meshDiscoveredApps.length}</strong> en Malla
-                                </span>
+                                <span>🏢 <strong>Edición Corporativa:</strong> {getActiveEditionMeta()?.companyName} (RUC {getActiveEditionMeta()?.ruc})</span>
+                                <span style={{ opacity: 0.9 }}>{getActiveEditionMeta()?.licenseNotice}</span>
                             </>
                         )}
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "12px", color: "var(--text-muted)" }}>
-                        <span style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-                            <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#00E676" }}></span>
-                            <span>Malla P2P Activa</span>
-                        </span>
-                        <span style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-                            <span>🔒 Sandbox Iframe Aislado</span>
-                        </span>
+                )}
+                {!isMobile && (
+                    <div style={{
+                        padding: "6px 16px",
+                        background: "rgba(3, 7, 18, 0.92)",
+                        borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "10px",
+                        fontSize: "0.72rem",
+                        fontFamily: "JetBrains Mono, monospace"
+                    }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                            <span style={{ color: "#E2E8F0", display: "flex", alignItems: "center", gap: "4px" }}>
+                                📦 <strong style={{ color: "var(--accent-emerald)" }}>{appsList.length}</strong> Total
+                            </span>
+                            <span style={{ color: "#94A3B8" }}>|</span>
+                            <span style={{ color: "#94A3B8", display: "flex", alignItems: "center", gap: "4px" }}>
+                                🛡️ <strong style={{ color: "var(--accent-cyan)" }}>{builtinCount}</strong> Oficiales
+                            </span>
+                            <span style={{ color: "#94A3B8" }}>|</span>
+                            <span style={{ color: "#94A3B8", display: "flex", alignItems: "center", gap: "4px" }}>
+                                ⚡ <strong style={{ color: "#FFD700" }}>{sovereignCount}</strong> Soberanas
+                            </span>
+                            {meshDiscoveredApps.length > 0 && (
+                                <>
+                                    <span style={{ color: "#94A3B8" }}>|</span>
+                                    <span style={{ color: "var(--accent-cyan)", display: "flex", alignItems: "center", gap: "4px", background: "rgba(0, 229, 255, 0.1)", padding: "1px 6px", borderRadius: "4px", border: "1px solid rgba(0, 229, 255, 0.3)" }}>
+                                        📡 <strong>{meshDiscoveredApps.length}</strong> en Malla
+                                    </span>
+                                </>
+                            )}
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "12px", color: "var(--text-muted)" }}>
+                            <span style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+                                <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#00E676" }}></span>
+                                <span>Malla P2P Activa</span>
+                            </span>
+                            <span style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+                                <span>🔒 Sandbox Iframe Aislado</span>
+                            </span>
+                        </div>
                     </div>
-                </div>
+                )}
 
                 {/* ── BARRA DE PESTAÑAS & NAVEGACIÓN TÁCTICA ── */}
-                <div style={{ padding: "8px 16px", background: "rgba(6, 8, 16, 0.6)", borderBottom: "1px solid rgba(255, 255, 255, 0.08)", display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", justifyContent: "space-between" }}>
-                    <div style={{ display: "flex", gap: "6px", overflowX: "auto" }}>
+                <div style={{ padding: isMobile ? "8px 12px" : "8px 16px", background: "rgba(6, 8, 16, 0.6)", borderBottom: "1px solid rgba(255, 255, 255, 0.08)", display: "flex", flexDirection: isMobile ? "column" : "row", flexWrap: isMobile ? "nowrap" : "wrap", gap: "8px", alignItems: isMobile ? "stretch" : "center", justifyContent: "space-between", flexShrink: 0 }}>
+                    <div style={{ display: "flex", gap: "6px", overflowX: "auto", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
                         {[
-                            { id: 'catalog', label: '📦 Catálogo Soberano', count: appsList.length },
-                            { id: 'creator', label: '🛠️ Creador & Live Preview', count: null },
-                            { id: 'import', label: '📥 Importar Paquete', count: null },
-                            { id: 'mesh', label: '📡 Malla P2P', count: meshDiscoveredApps.length > 0 ? meshDiscoveredApps.length : null },
+                            { id: 'catalog', label: isMobile ? '📦 Catálogo' : '📦 Catálogo Soberano', count: appsList.length },
+                            { id: 'creator', label: isMobile ? '🛠️ Creador' : '🛠️ Creador & Live Preview', count: null },
+                            { id: 'import', label: isMobile ? '📥 Importar' : '📥 Importar Paquete', count: null },
+                            { id: 'mesh', label: isMobile ? '📡 Malla' : '📡 Malla P2P', count: meshDiscoveredApps.length > 0 ? meshDiscoveredApps.length : null },
                         ].map(t => (
                             <button
                                 key={t.id}
@@ -773,13 +805,15 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                                     setActiveTab(t.id as StoreTab);
                                 }}
                                 style={{
-                                    padding: "6px 12px",
+                                    padding: isMobile ? "7px 11px" : "6px 12px",
                                     borderRadius: "8px",
-                                    fontSize: "0.78rem",
+                                    fontSize: "0.76rem",
                                     fontWeight: 800,
                                     cursor: "pointer",
+                                    whiteSpace: "nowrap",
+                                    flexShrink: 0,
                                     border: activeTab === t.id ? "1px solid var(--accent-emerald)" : "1px solid transparent",
-                                    background: activeTab === t.id ? "rgba(0, 230, 118, 0.15)" : "transparent",
+                                    background: activeTab === t.id ? "rgba(0, 230, 118, 0.15)" : "rgba(255, 255, 255, 0.03)",
                                     color: activeTab === t.id ? "var(--accent-emerald)" : "var(--text-secondary)",
                                     display: "flex",
                                     alignItems: "center"
@@ -787,7 +821,7 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                             >
                                 <span>{t.label}</span>
                                 {t.count !== null && (
-                                    <span style={{ fontSize: "0.68rem", padding: "1px 6px", background: "rgba(255,255,255,0.1)", borderRadius: "10px", marginLeft: "6px", fontFamily: "JetBrains Mono, monospace" }}>
+                                    <span style={{ fontSize: "0.66rem", padding: "1px 6px", background: "rgba(255,255,255,0.1)", borderRadius: "10px", marginLeft: "6px", fontFamily: "JetBrains Mono, monospace" }}>
                                         {t.count}
                                     </span>
                                 )}
@@ -796,14 +830,14 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                     </div>
 
                     {activeTab === 'catalog' && (
-                        <div style={{ width: "240px" }}>
+                        <div style={{ width: isMobile ? "100%" : "240px" }}>
                             <input
                                 type="text"
                                 placeholder="🔍 Buscar Mini-Apps..."
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 className="tactical-input"
-                                style={{ width: "100%", padding: "6px 10px", fontSize: "0.78rem" }}
+                                style={{ width: "100%", padding: isMobile ? "8px 12px" : "6px 10px", fontSize: isMobile ? "0.85rem" : "0.78rem" }}
                             />
                         </div>
                     )}
@@ -813,10 +847,10 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                 {activeTab === 'catalog' && (
                     <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
                         {/* Categorías Filter */}
-                        <div style={{ padding: "8px 16px", borderBottom: "1px solid rgba(255, 255, 255, 0.08)", display: "flex", gap: "6px", overflowX: "auto" }}>
+                        <div style={{ padding: isMobile ? "8px 12px" : "8px 16px", borderBottom: "1px solid rgba(255, 255, 255, 0.08)", display: "flex", gap: "6px", overflowX: "auto", scrollbarWidth: "none", flexShrink: 0 }}>
                             {[
-                                { id: 'all', label: 'Todas las Apps' },
-                                { id: 'market', label: '🛒 Mercado P2P' },
+                                { id: 'all', label: 'Todas' },
+                                { id: 'market', label: '🛒 Mercado' },
                                 { id: 'utility', label: '🔧 Utilidades' },
                                 { id: 'emergency', label: '🩹 Emergencia' },
                                 { id: 'games', label: '🎮 Juegos' },
@@ -829,11 +863,12 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                                         setSelectedCategory(cat.id);
                                     }}
                                     style={{
-                                        padding: "4px 10px",
+                                        padding: isMobile ? "6px 11px" : "4px 10px",
                                         borderRadius: "8px",
                                         fontSize: "0.75rem",
                                         fontWeight: 800,
                                         cursor: "pointer",
+                                        flexShrink: 0,
                                         border: selectedCategory === cat.id ? "1px solid var(--accent-cyan)" : "1px solid rgba(255, 255, 255, 0.08)",
                                         background: selectedCategory === cat.id ? "rgba(0, 229, 255, 0.15)" : "rgba(255, 255, 255, 0.03)",
                                         color: selectedCategory === cat.id ? "var(--accent-cyan)" : "var(--text-secondary)",
@@ -846,13 +881,13 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                         </div>
 
                         {/* Grid de Aplicaciones */}
-                        <div style={{ flex: 1, overflowY: "auto", padding: "16px", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "14px" }}>
+                        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", padding: isMobile ? "12px 12px 28px" : "16px", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(280px, 100%), 1fr))", gap: "12px", alignContent: "start" }}>
                             {filteredApps.map(entry => (
                                 <div
                                     key={entry.manifest.id}
                                     style={{
                                         background: "linear-gradient(180deg, rgba(16, 22, 44, 0.8) 0%, rgba(8, 12, 26, 0.9) 100%)",
-                                        border: "1px solid rgba(255, 255, 255, 0.12)",
+                                        border: entry.manifest.distribution === 'corporate-vs' ? "1.5px solid rgba(234, 179, 8, 0.5)" : "1px solid rgba(255, 255, 255, 0.12)",
                                         borderRadius: "16px",
                                         padding: "14px",
                                         display: "flex",
@@ -957,7 +992,8 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                                                 onLaunchApp(entry.bundle);
                                             }}
                                             style={{
-                                                padding: "6px 14px",
+                                                padding: isMobile ? "9px 16px" : "6px 14px",
+                                                minHeight: "40px",
                                                 background: "linear-gradient(135deg, #00E676 0%, #00E5FF 100%)",
                                                 color: "#000000",
                                                 fontWeight: 900,
@@ -983,29 +1019,58 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
 
                 {/* ── VISTA 2: CREADOR & LIVE PREVIEW INTEGRADO ── */}
                 {activeTab === 'creator' && (
-                    <div style={{ flex: 1, display: "flex", flexDirection: "row", overflow: "hidden" }}>
-                        {/* Editor Pane (Left) */}
-                        <div style={{ flex: 1, padding: "16px", overflowY: "auto", borderRight: "1px solid rgba(255, 255, 255, 0.1)", display: "flex", flexDirection: "column", gap: "12px", fontSize: "0.78rem" }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                                <h3 style={{ fontSize: "0.88rem", fontWeight: 900, color: "#FFFFFF", margin: 0, display: "flex", alignItems: "center", gap: "6px" }}>
-                                    <span>🛠️ Creador & Editor de dApps</span>
-                                </h3>
-                                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                    <span style={{ color: "var(--text-muted)" }}>Plantilla:</span>
-                                    <select
-                                        value={selectedTemplateKey}
-                                        onChange={(e) => handleSelectTemplate(e.target.value)}
-                                        style={{ padding: "4px 8px", background: "rgba(0,0,0,0.6)", border: "1px solid rgba(0, 230, 118, 0.4)", color: "var(--accent-emerald)", borderRadius: "8px", fontWeight: 800, fontFamily: "JetBrains Mono, monospace", outline: "none" }}
-                                    >
-                                        <option value="bazaar">🛒 Tienda / Trueque P2P</option>
-                                        <option value="game">🎮 Batalla Naval Malla</option>
-                                        <option value="notes">🔒 Bloc Criptográfico</option>
-                                    </select>
-                                </div>
+                    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+                        {isMobile && (
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", padding: "8px 12px", borderBottom: "1px solid rgba(255,255,255,0.08)", background: "rgba(0,0,0,0.45)", flexShrink: 0 }}>
+                                <button
+                                    type="button"
+                                    onClick={() => { TacticalAudioEngine.playTap(); setCreatorMobileView('editor'); }}
+                                    style={{
+                                        padding: "8px", borderRadius: "8px", fontSize: "0.76rem", fontWeight: 800, cursor: "pointer",
+                                        border: creatorMobileView === 'editor' ? "1px solid var(--accent-emerald)" : "1px solid rgba(255,255,255,0.1)",
+                                        background: creatorMobileView === 'editor' ? "rgba(0,230,118,0.15)" : "transparent",
+                                        color: creatorMobileView === 'editor' ? "var(--accent-emerald)" : "var(--text-secondary)"
+                                    }}
+                                >
+                                    📝 Editor Código
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => { TacticalAudioEngine.playTap(); setCreatorMobileView('preview'); }}
+                                    style={{
+                                        padding: "8px", borderRadius: "8px", fontSize: "0.76rem", fontWeight: 800, cursor: "pointer",
+                                        border: creatorMobileView === 'preview' ? "1px solid var(--accent-cyan)" : "1px solid rgba(255,255,255,0.1)",
+                                        background: creatorMobileView === 'preview' ? "rgba(0,229,255,0.15)" : "transparent",
+                                        color: creatorMobileView === 'preview' ? "var(--accent-cyan)" : "var(--text-secondary)"
+                                    }}
+                                >
+                                    👁️ Vista Previa
+                                </button>
                             </div>
+                        )}
+                        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: isMobile ? "column" : "row", overflow: "hidden" }}>
+                            {/* Editor Pane (Left) */}
+                            <div style={{ flex: 1, minHeight: 0, padding: isMobile ? "12px" : "16px", overflowY: "auto", borderRight: isMobile ? "none" : "1px solid rgba(255, 255, 255, 0.1)", display: (isMobile && creatorMobileView !== 'editor') ? "none" : "flex", flexDirection: "column", gap: "12px", fontSize: "0.78rem" }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                                    <h3 style={{ fontSize: "0.88rem", fontWeight: 900, color: "#FFFFFF", margin: 0, display: "flex", alignItems: "center", gap: "6px" }}>
+                                        <span>🛠️ Creador & Editor de dApps</span>
+                                    </h3>
+                                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                        <span style={{ color: "var(--text-muted)" }}>Plantilla:</span>
+                                        <select
+                                            value={selectedTemplateKey}
+                                            onChange={(e) => handleSelectTemplate(e.target.value)}
+                                            style={{ padding: "4px 8px", background: "rgba(0,0,0,0.6)", border: "1px solid rgba(0, 230, 118, 0.4)", color: "var(--accent-emerald)", borderRadius: "8px", fontWeight: 800, fontFamily: "JetBrains Mono, monospace", outline: "none" }}
+                                        >
+                                            <option value="bazaar">🛒 Tienda / Trueque P2P</option>
+                                            <option value="game">🎮 Batalla Naval Malla</option>
+                                            <option value="notes">🔒 Bloc Criptográfico</option>
+                                        </select>
+                                    </div>
+                                </div>
 
-                            <form onSubmit={handleCreateApp} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                                <form onSubmit={handleCreateApp} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                                    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: "10px" }}>
                                     <div>
                                         <label style={{ display: "block", color: "var(--text-secondary)", fontWeight: 700, marginBottom: "4px" }}>Nombre de la Aplicación</label>
                                         <input
@@ -1032,7 +1097,7 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                                     </div>
                                 </div>
 
-                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                                <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: "10px" }}>
                                     <div>
                                         <label style={{ display: "block", color: "var(--text-secondary)", fontWeight: 700, marginBottom: "4px" }}>Categoría</label>
                                         <select
@@ -1133,7 +1198,7 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                         </div>
 
                         {/* Live Preview Pane (Right) */}
-                        <div style={{ flex: 1, background: "rgba(0, 0, 0, 0.8)", padding: "16px", display: "flex", flexDirection: "column" }}>
+                        <div style={{ flex: 1, minHeight: 0, background: "rgba(0, 0, 0, 0.8)", padding: isMobile ? "10px" : "16px", display: (isMobile && creatorMobileView !== 'preview') ? "none" : "flex", flexDirection: "column" }}>
                             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingBottom: "8px", marginBottom: "8px", borderBottom: "1px solid rgba(255, 255, 255, 0.1)" }}>
                                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                                     <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "var(--accent-emerald)" }}></span>
@@ -1156,13 +1221,14 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                                 )}
                             </div>
                         </div>
+                        </div>
                     </div>
                 )}
 
                 {/* ── VISTA 3: IMPORTAR PAQUETES SOBERANOS (.REDAPP / JSON) ── */}
                 {activeTab === 'import' && (
-                    <div style={{ flex: 1, overflowY: "auto", padding: "20px", display: "flex", flexDirection: "column", gap: "16px" }}>
-                        <div style={{ background: "rgba(10, 14, 28, 0.7)", border: "1px solid rgba(255, 255, 255, 0.12)", borderRadius: "16px", padding: "20px" }}>
+                    <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: isMobile ? "12px" : "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
+                        <div style={{ background: "rgba(10, 14, 28, 0.7)", border: "1px solid rgba(255, 255, 255, 0.12)", borderRadius: "16px", padding: isMobile ? "14px" : "20px" }}>
                             <h3 style={{ fontSize: "0.95rem", fontWeight: 900, color: "#FFFFFF", margin: "0 0 8px 0", display: "flex", alignItems: "center", gap: "8px" }}>
                                 📁 <span>Cargar Archivo de Aplicación</span>
                             </h3>
@@ -1175,8 +1241,8 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                             </label>
                         </div>
 
-                        <div style={{ background: "rgba(10, 14, 28, 0.7)", border: "1px solid rgba(255, 255, 255, 0.12)", borderRadius: "16px", padding: "20px", display: "flex", flexDirection: "column", gap: "12px" }}>
-                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                        <div style={{ background: "rgba(10, 14, 28, 0.7)", border: "1px solid rgba(255, 255, 255, 0.12)", borderRadius: "16px", padding: isMobile ? "14px" : "20px", display: "flex", flexDirection: "column", gap: "12px" }}>
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "6px" }}>
                                 <h3 style={{ fontSize: "0.95rem", fontWeight: 900, color: "#FFFFFF", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
                                     📋 <span>Pegar Paquete Codificado (Air-Gap / Portapapeles)</span>
                                 </h3>
@@ -1230,8 +1296,8 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
 
                 {/* ── VISTA 4: MALLA P2P EN VIVO (APPS DESCUBIERTAS POR RADIO) ── */}
                 {activeTab === 'mesh' && (
-                    <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", padding: "16px" }}>
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
+                    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", padding: isMobile ? "12px" : "16px" }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
                             <div>
                                 <h3 style={{ fontSize: "0.95rem", fontWeight: 900, color: "#FFFFFF", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
                                     📡 <span>Micro-Aplicaciones en la Malla P2P</span>
@@ -1268,7 +1334,7 @@ export const SovereignAppStoreModal: React.FC<SovereignAppStoreModalProps> = ({
                                 </p>
                             </div>
                         ) : (
-                            <div style={{ flex: 1, overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "12px" }}>
+                            <div style={{ flex: 1, overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(300px, 100%), 1fr))", gap: "12px" }}>
                                 {meshDiscoveredApps.map(item => (
                                     <div
                                         key={item.appId}

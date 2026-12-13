@@ -144,7 +144,7 @@ export const UniversalCheckoutModal: React.FC<UniversalCheckoutModalProps> = ({
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                padding: "12px",
+                padding: "calc(12px + var(--safe-top, 0px)) 12px calc(12px + var(--safe-bottom, 0px))",
                 userSelect: "none",
                 overflowY: "auto",
                 WebkitOverflowScrolling: "touch"
@@ -154,7 +154,7 @@ export const UniversalCheckoutModal: React.FC<UniversalCheckoutModalProps> = ({
                 style={{
                     width: "100%",
                     maxWidth: "460px",
-                    maxHeight: "min(92vh, 680px)",
+                    maxHeight: "min(92dvh, 680px)",
                     borderRadius: "20px",
                     overflow: "hidden",
                     boxShadow: "0 16px 50px rgba(0,0,0,0.85), 0 0 30px rgba(0, 230, 118, 0.15)",
