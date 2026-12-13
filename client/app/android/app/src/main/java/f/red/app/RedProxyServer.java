@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * RedProxyServer — Servidor Proxy Local Soberano en Android (v126.4.3)
+ * RedProxyServer — Servidor Proxy Local Soberano en Android (v126.4.5)
  *
  * Provee un proxy HTTP/HTTPS multi-hilo real en 127.0.0.1:8088.
  * Permite que el sistema Android (vía APN o proxy Wi-Fi) o navegadores locales

@@ -59,7 +59,14 @@ export class RedAppBundleEngine {
                 params: params || {}
             }, '*');
 
-            const longTimeoutMethods = new Set(['payments.requestPayment', 'media.capturePhoto', 'media.scanBarcode', 'ai.prompt']);
+            const longTimeoutMethods = new Set([
+                'payments.requestPayment',
+                'media.capturePhoto',
+                'media.scanBarcode',
+                'media.pickFile',
+                'media.openLiveVisionSession',
+                'ai.prompt',
+            ]);
             const timeoutMs = longTimeoutMethods.has(method) ? 120000 : 30000;
             setTimeout(() => {
                 if (pendingRequests.has(requestId)) {
@@ -122,7 +129,10 @@ export class RedAppBundleEngine {
             setItem: (key, value) => call('storage.setItem', { key, value }),
             removeItem: (key) => call('storage.removeItem', { key }),
             clear: () => call('storage.clear'),
-            exportFile: (filename, content, mime, share, folder) => call('storage.exportFile', { filename, content, mime, share, folder })
+            exportFile: (filename, content, mime, share, folder) => call('storage.exportFile', { filename, content, mime, share, folder }),
+            outboxPush: (queue, item) => call('storage.outboxPush', { queue, item }),
+            outboxList: (queue) => call('storage.outboxList', { queue }),
+            outboxRemove: (queue, id) => call('storage.outboxRemove', { queue, id })
         },
 
         ai: {
@@ -136,7 +146,58 @@ export class RedAppBundleEngine {
 
         media: {
             capturePhoto: (options) => call('media.capturePhoto', options),
-            scanBarcode: (options) => call('media.scanBarcode', options)
+            scanBarcode: (options) => call('media.scanBarcode', options),
+            startAudioCapture: (options, onChunk) => {
+                const eventName = 'media.audioChunk';
+                if (!eventListeners.has(eventName)) eventListeners.set(eventName, []);
+                const wrapped = (evt) => {
+                    if (typeof onChunk === 'function') onChunk(evt);
+                };
+                if (typeof onChunk === 'function') eventListeners.get(eventName).push(wrapped);
+                const unsub = () => {
+                    const list = eventListeners.get(eventName) || [];
+                    const idx = list.indexOf(wrapped);
+                    if (idx >= 0) list.splice(idx, 1);
+                };
+                const promise = call('media.startAudioCapture', options || {}).catch((err) => {
+                    unsub();
+                    throw err;
+                });
+                promise.unsubscribe = unsub;
+                return promise;
+            },
+            stopAudioCapture: () => call('media.stopAudioCapture', {}),
+            pickFile: (options) => call('media.pickFile', options || {}),
+            openLiveVisionSession: (options, onTurn, onClose) => {
+                const turnEvt = 'media.visionTurn';
+                const closeEvt = 'media.visionClosed';
+                if (!eventListeners.has(turnEvt)) eventListeners.set(turnEvt, []);
+                if (!eventListeners.has(closeEvt)) eventListeners.set(closeEvt, []);
+                const wrappedTurn = (evt) => { if (typeof onTurn === 'function') onTurn(evt); };
+                const wrappedClose = (evt) => {
+                    unsub();
+                    if (typeof onClose === 'function') onClose(evt);
+                };
+                if (typeof onTurn === 'function') eventListeners.get(turnEvt).push(wrappedTurn);
+                eventListeners.get(closeEvt).push(wrappedClose);
+                const unsub = () => {
+                    const tList = eventListeners.get(turnEvt) || [];
+                    const tIdx = tList.indexOf(wrappedTurn);
+                    if (tIdx >= 0) tList.splice(tIdx, 1);
+                    const cList = eventListeners.get(closeEvt) || [];
+                    const cIdx = cList.indexOf(wrappedClose);
+                    if (cIdx >= 0) cList.splice(cIdx, 1);
+                };
+                const promise = call('media.openLiveVisionSession', options || {}).catch((err) => {
+                    unsub();
+                    throw err;
+                });
+                promise.unsubscribe = unsub;
+                return promise;
+            },
+            updateLiveVisionState: (state) => call('media.updateLiveVisionState', state || {}),
+            closeLiveVisionSession: () => call('media.closeLiveVisionSession', {}),
+            speak: (text, lang) => call('media.speak', { text, lang })
         },
 
         clipboard: {

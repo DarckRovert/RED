@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslation } from '../../lib/i18n/i18nEngine';
-import { RedAppManifest, RedAppBundle, RedPermissionScope, PaymentIntentRequest, PaymentReceipt } from '../../lib/miniapp/RedSDKTypes';
+import { RedAppManifest, RedAppBundle, RedPermissionScope, PaymentIntentRequest, PaymentReceipt, LiveVisionSessionConfig, LiveVisionStateUpdate, LiveVisionTurnPayload } from '../../lib/miniapp/RedSDKTypes';
 import { RedSDKBridge, HostContext } from '../../lib/miniapp/RedSDKBridge';
 import { RedAppBundleEngine } from '../../lib/miniapp/RedAppBundleEngine';
 import { redPaymentGateway } from '../../lib/miniapp/RedPaymentGatewayEngine';
@@ -11,6 +11,7 @@ import { BackHandlerRegistry } from '../../lib/navigation/BackHandlerRegistry';
 import { TacticalAudioEngine } from '../../lib/audio/TacticalAudioEngine';
 import { toast } from '../Toast';
 import { UniversalCheckoutModal } from './UniversalCheckoutModal';
+import { LiveVisionSessionModal } from './LiveVisionSessionModal';
 
 interface MiniAppContainerModalProps {
     bundle: RedAppBundle;
@@ -58,6 +59,14 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
         reject: (err: Error) => void;
     } | null>(null);
 
+    // Host Live Vision Session state
+    const [liveVisionSession, setLiveVisionSession] = useState<{
+        config: LiveVisionSessionConfig;
+        onTurn: (payload: LiveVisionTurnPayload) => void;
+        onClose: () => void;
+    } | null>(null);
+    const [liveVisionState, setLiveVisionState] = useState<LiveVisionStateUpdate>({ status: 'idle' });
+
     // Host SDK Bridge instance
     const bridge = useMemo(() => {
         const ctx: HostContext = {
@@ -100,6 +109,18 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                 setActiveCheckoutIntent({ intent, resolve, reject });
             }
         });
+        bridge.setLiveVisionHandler({
+            onOpenLiveVision: (config, onTurn, onVisionClose) => {
+                setLiveVisionState({ status: 'idle' });
+                setLiveVisionSession({ config, onTurn, onClose: onVisionClose });
+            },
+            onUpdateLiveVision: (nextState) => {
+                setLiveVisionState((prev) => ({ ...prev, ...nextState }));
+            },
+            onCloseLiveVision: () => {
+                setLiveVisionSession(null);
+            },
+        });
 
         const handleIframeMessage = (e: MessageEvent) => {
             bridge.handleMessage(e);
@@ -108,6 +129,7 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
         window.addEventListener('message', handleIframeMessage);
         return () => {
             window.removeEventListener('message', handleIframeMessage);
+            bridge.setLiveVisionHandler(null);
             redPaymentGateway.registerUIHandler({
                 onOpenCheckoutModal: (_intent, _resolve, reject) => {
                     reject(new Error("MiniApp cerrada antes de completar el pago."));
@@ -131,6 +153,12 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                 setActiveCheckoutIntent(null);
                 return true;
             }
+            if (liveVisionSession) {
+                TacticalAudioEngine.playTap();
+                liveVisionSession.onClose();
+                setLiveVisionSession(null);
+                return true;
+            }
             if (showPermissionsModal) {
                 TacticalAudioEngine.playTap();
                 setShowPermissionsModal(false);
@@ -147,7 +175,7 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
         });
 
         return unregister;
-    }, [activeCheckoutIntent, showPermissionsModal, isFullscreen, isMobile, onClose]);
+    }, [activeCheckoutIntent, liveVisionSession, showPermissionsModal, isFullscreen, isMobile, onClose]);
 
     // ─── Resilient Copy to Clipboard ──────────────────────────────────────────
     const copyToClipboard = async (text: string, label: string = 'Texto') => {
@@ -449,6 +477,19 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                         </div>
                     )}
                 </div>
+
+                {/* Host Live Vision Overlay if active */}
+                {liveVisionSession && (
+                    <LiveVisionSessionModal
+                        config={liveVisionSession.config}
+                        state={liveVisionState}
+                        onTurn={liveVisionSession.onTurn}
+                        onClose={() => {
+                            liveVisionSession.onClose();
+                            setLiveVisionSession(null);
+                        }}
+                    />
+                )}
 
                 {/* Checkout Modal Overlay if an active payment intent is triggered */}
                 {activeCheckoutIntent && (

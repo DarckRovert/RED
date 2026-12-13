@@ -12,7 +12,10 @@ import {
     RedIPCResponse, 
     RedIPCEvent, 
     RedPermissionScope,
-    PaymentIntentRequest 
+    PaymentIntentRequest,
+    LiveVisionSessionConfig,
+    LiveVisionStateUpdate,
+    LiveVisionTurnPayload,
 } from './RedSDKTypes';
 import { redPaymentGateway } from './RedPaymentGatewayEngine';
 import { meshRouter } from '../mesh/meshRouter';
@@ -34,6 +37,20 @@ export interface HostContext {
     grantedPermissions: Set<RedPermissionScope>;
 }
 
+export interface LiveVisionUIHandler {
+    onOpenLiveVision: (
+        config: LiveVisionSessionConfig,
+        onTurn: (payload: LiveVisionTurnPayload) => void,
+        onClose: () => void
+    ) => void;
+    onUpdateLiveVision: (state: LiveVisionStateUpdate) => void;
+    onCloseLiveVision: () => void;
+}
+
+const OUTBOX_DB_NAME = 'red_miniapp_outbox_v1';
+const OUTBOX_STORE = 'items';
+const memoryOutbox = new Map<string, any>();
+
 export class RedSDKBridge {
     private iframeWindow: Window | null = null;
     private manifest: RedAppManifest;
@@ -44,6 +61,14 @@ export class RedSDKBridge {
     private onTitleChange?: (title: string) => void;
     private pendingRpcRequests: Map<string, { resolve: (val: any) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }> = new Map();
     private rpcChunks: Map<string, { total: number; parts: string[]; ts: number }> = new Map();
+    private liveVisionHandler: LiveVisionUIHandler | null = null;
+    private audioStream: MediaStream | null = null;
+    private audioRecorder: MediaRecorder | null = null;
+    private audioInterval: ReturnType<typeof setInterval> | null = null;
+    private audioStartTs = 0;
+    private audioSeq = 0;
+    private audioMinBytes = 400;
+    private wakeLockSentinel: any = null;
 
     constructor(
         manifest: RedAppManifest,
@@ -56,6 +81,10 @@ export class RedSDKBridge {
         this.iframeWindow = iframeWindow || null;
         this.storagePrefix = `red_app_storage_${manifest.id}_`;
         this.onTitleChange = onTitleChange;
+    }
+
+    public setLiveVisionHandler(handler: LiveVisionUIHandler | null) {
+        this.liveVisionHandler = handler;
     }
 
     private getOrCreateSigningKey(): string {
@@ -505,6 +534,39 @@ export class RedSDKBridge {
                 return { saved: false, native: false, path: safeName, shared: false };
             }
 
+            case 'storage.outboxPush': {
+                this.requirePermission('storage');
+                const queue = String(params?.queue || 'default').trim() || 'default';
+                const item = params?.item ?? {};
+                const id = String(item?.id || `ob_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+                const rec = {
+                    key: `${this.manifest.id}:${queue}:${id}`,
+                    appId: this.manifest.id,
+                    queue,
+                    id,
+                    payload: item,
+                    createdAt: Date.now(),
+                };
+                await this.outboxPut(rec);
+                return { ok: true, id, queue };
+            }
+
+            case 'storage.outboxList': {
+                this.requirePermission('storage');
+                const queue = String(params?.queue || 'default').trim() || 'default';
+                const items = await this.outboxQuery(queue);
+                return { queue, items };
+            }
+
+            case 'storage.outboxRemove': {
+                this.requirePermission('storage');
+                const queue = String(params?.queue || 'default').trim() || 'default';
+                const id = String(params?.id || '').trim();
+                if (!id) throw new Error('id requerido para outboxRemove');
+                await this.outboxDelete(`${this.manifest.id}:${queue}:${id}`);
+                return { removed: true, id };
+            }
+
             // --- 5. Inteligencia Artificial Offline Real (LocalAIEngine ONNX WASM) ---
             case 'ai.prompt': {
                 this.requirePermission('ai');
@@ -704,6 +766,78 @@ export class RedSDKBridge {
                 };
             }
 
+            case 'media.startAudioCapture': {
+                this.requirePermission('microphone');
+                const windowMs = Math.max(3000, Math.min(20000, Number(params?.windowMs || 8000)));
+                this.audioMinBytes = Math.max(100, Number(params?.minBytes || 400));
+                return await this.startAudioCaptureInternal(windowMs);
+            }
+
+            case 'media.stopAudioCapture': {
+                this.requirePermission('microphone');
+                await this.stopAudioCaptureInternal();
+                return { stopped: true, seq: this.audioSeq };
+            }
+
+            case 'media.pickFile': {
+                this.requirePermission('storage');
+                const accept = String(params?.accept || '*/*');
+                const maxBytes = Math.min(8 * 1024 * 1024, Math.max(1024, Number(params?.maxBytes || 8 * 1024 * 1024)));
+                return await this.pickFileInternal(accept, maxBytes);
+            }
+
+            case 'media.openLiveVisionSession': {
+                this.requirePermission('camera');
+                const config: LiveVisionSessionConfig = {
+                    title: params?.title ? String(params.title) : 'Live Vision',
+                    modes: Array.isArray(params?.modes) ? params.modes : undefined,
+                    defaultMode: params?.defaultMode ? String(params.defaultMode) : undefined,
+                    enableAudio: params?.enableAudio !== false,
+                    defaultFacingMode: params?.defaultFacingMode === 'user' ? 'user' : 'environment',
+                };
+                if (config.enableAudio !== false) {
+                    this.requirePermission('microphone');
+                }
+                if (!this.liveVisionHandler) {
+                    throw new Error('Live Vision UI no está disponible en este contenedor.');
+                }
+                this.liveVisionHandler.onOpenLiveVision(
+                    config,
+                    (turnPayload: LiveVisionTurnPayload) => {
+                        this.sendEvent('media.visionTurn', turnPayload);
+                    },
+                    () => {
+                        this.sendEvent('media.visionClosed', { timestamp: Date.now() });
+                    }
+                );
+                return { opened: true };
+            }
+
+            case 'media.updateLiveVisionState': {
+                if (this.liveVisionHandler) {
+                    const st: LiveVisionStateUpdate = params || {};
+                    this.liveVisionHandler.onUpdateLiveVision(st);
+                    if (st.speak && st.answer) {
+                        this.speakText(String(st.answer), st.lang || 'es-PE');
+                    }
+                }
+                return { updated: true };
+            }
+
+            case 'media.closeLiveVisionSession': {
+                if (this.liveVisionHandler) {
+                    this.liveVisionHandler.onCloseLiveVision();
+                }
+                return { closed: true };
+            }
+
+            case 'media.speak': {
+                const text = String(params?.text || '').trim();
+                const lang = String(params?.lang || 'es-PE');
+                if (text) this.speakText(text, lang);
+                return { spoken: Boolean(text) };
+            }
+
             case 'ui.setHeaderTitle': {
                 const nextTitle = String(params?.title || '').trim();
                 if (nextTitle && this.onTitleChange) {
@@ -876,6 +1010,10 @@ export class RedSDKBridge {
     }
 
     public destroy() {
+        this.stopAudioCaptureInternal().catch(() => {});
+        if (this.liveVisionHandler) {
+            try { this.liveVisionHandler.onCloseLiveVision(); } catch {}
+        }
         if (this.unsubscribeMeshRouter) {
             this.unsubscribeMeshRouter();
             this.unsubscribeMeshRouter = null;
@@ -888,5 +1026,228 @@ export class RedSDKBridge {
         this.rpcChunks.clear();
         this.meshSubscriptions.clear();
         this.iframeWindow = null;
+    }
+
+    private speakText(text: string, lang = 'es-PE') {
+        try {
+            if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(text.slice(0, 600));
+            utter.lang = lang;
+            utter.rate = 1.03;
+            window.speechSynthesis.speak(utter);
+        } catch {}
+    }
+
+    private openOutboxDb(): Promise<IDBDatabase> {
+        return new Promise((resolve, reject) => {
+            const req = indexedDB.open(OUTBOX_DB_NAME, 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
+                    db.createObjectStore(OUTBOX_STORE, { keyPath: 'key' });
+                }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+        });
+    }
+
+    private async outboxPut(record: any): Promise<void> {
+        if (typeof indexedDB === 'undefined') {
+            memoryOutbox.set(record.key, record);
+            return;
+        }
+        const db = await this.openOutboxDb();
+        await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+            tx.objectStore(OUTBOX_STORE).put(record);
+            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.onerror = () => { db.close(); reject(tx.error); };
+        });
+    }
+
+    private async outboxQuery(queue: string): Promise<any[]> {
+        const prefix = `${this.manifest.id}:${queue}:`;
+        if (typeof indexedDB === 'undefined') {
+            return Array.from(memoryOutbox.values())
+                .filter((v) => String(v.key || '').startsWith(prefix))
+                .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        }
+        const db = await this.openOutboxDb();
+        return await new Promise<any[]>((resolve, reject) => {
+            const tx = db.transaction(OUTBOX_STORE, 'readonly');
+            const req = tx.objectStore(OUTBOX_STORE).getAll();
+            req.onsuccess = () => {
+                db.close();
+                const list = (req.result || [])
+                    .filter((v: any) => String(v?.key || '').startsWith(prefix))
+                    .sort((a: any, b: any) => (a.createdAt || 0) - (b.createdAt || 0));
+                resolve(list);
+            };
+            req.onerror = () => { db.close(); reject(req.error); };
+        });
+    }
+
+    private async outboxDelete(key: string): Promise<void> {
+        if (typeof indexedDB === 'undefined') {
+            memoryOutbox.delete(key);
+            return;
+        }
+        const db = await this.openOutboxDb();
+        await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+            tx.objectStore(OUTBOX_STORE).delete(key);
+            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.onerror = () => { db.close(); reject(tx.error); };
+        });
+    }
+
+    private async blobToBase64(blob: Blob): Promise<string> {
+        const buf = await blob.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+            bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+        }
+        return btoa(bin);
+    }
+
+    private spawnAudioWindow(stream: MediaStream) {
+        const mime =
+            typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+                ? 'audio/webm;codecs=opus'
+                : 'audio/webm';
+        const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+        const parts: BlobPart[] = [];
+        const winStart = (Date.now() - this.audioStartTs) / 1000.0;
+
+        mr.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) parts.push(ev.data);
+        };
+        mr.onstop = async () => {
+            const winEnd = (Date.now() - this.audioStartTs) / 1000.0;
+            const full = new Blob(parts, { type: mr.mimeType || 'audio/webm' });
+            if (full.size < this.audioMinBytes) return;
+            try {
+                const base64 = await this.blobToBase64(full);
+                this.audioSeq += 1;
+                const ext = full.type.includes('ogg') ? 'ogg' : 'webm';
+                this.sendEvent('media.audioChunk', {
+                    seq: this.audioSeq,
+                    base64,
+                    mime: full.type || 'audio/webm',
+                    filename: `chunk_${this.audioSeq}.${ext}`,
+                    startSec: Math.max(0, winStart),
+                    endSec: Math.max(winStart, winEnd),
+                    bytes: full.size,
+                    timestamp: Date.now(),
+                });
+            } catch {}
+        };
+        mr.start();
+        this.audioRecorder = mr;
+    }
+
+    private async startAudioCaptureInternal(windowMs: number): Promise<{ started: boolean; windowMs: number }> {
+        await this.stopAudioCaptureInternal();
+        if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+            throw new Error('Captura de micrófono no soportada en este dispositivo.');
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        this.audioStream = stream;
+        this.audioStartTs = Date.now();
+        this.audioSeq = 0;
+
+        try {
+            if ('wakeLock' in navigator && (navigator as any).wakeLock?.request) {
+                this.wakeLockSentinel = await (navigator as any).wakeLock.request('screen');
+            }
+        } catch {}
+
+        this.spawnAudioWindow(stream);
+        this.audioInterval = setInterval(() => {
+            if (!this.audioStream) return;
+            const prev = this.audioRecorder;
+            if (prev && prev.state === 'recording') {
+                try { prev.stop(); } catch {}
+            }
+            this.spawnAudioWindow(this.audioStream);
+        }, windowMs);
+
+        return { started: true, windowMs };
+    }
+
+    private async stopAudioCaptureInternal(): Promise<void> {
+        if (this.audioInterval) {
+            clearInterval(this.audioInterval);
+            this.audioInterval = null;
+        }
+        if (this.audioRecorder && this.audioRecorder.state === 'recording') {
+            try { this.audioRecorder.stop(); } catch {}
+        }
+        this.audioRecorder = null;
+        if (this.audioStream) {
+            this.audioStream.getTracks().forEach((t) => {
+                try { t.stop(); } catch {}
+            });
+            this.audioStream = null;
+        }
+        if (this.wakeLockSentinel) {
+            try { await this.wakeLockSentinel.release(); } catch {}
+            this.wakeLockSentinel = null;
+        }
+    }
+
+    private async pickFileInternal(
+        accept: string,
+        maxBytes: number
+    ): Promise<{ cancelled: boolean; filename?: string; mime?: string; size?: number; base64?: string; sha256?: string }> {
+        if (typeof document === 'undefined') return { cancelled: true };
+        const file = await new Promise<File | null>((resolve) => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = accept;
+            input.style.position = 'fixed';
+            input.style.opacity = '0';
+            input.style.pointerEvents = 'none';
+            let settled = false;
+            const cleanup = (picked: File | null) => {
+                if (settled) return;
+                settled = true;
+                input.remove();
+                resolve(picked);
+            };
+            input.onchange = () => cleanup(input.files?.[0] || null);
+            const onFocus = () => setTimeout(() => { if (!settled) cleanup(input.files?.[0] || null); }, 450);
+            window.addEventListener('focus', onFocus, { once: true });
+            document.body.appendChild(input);
+            input.click();
+        });
+        if (!file) return { cancelled: true };
+        if (file.size > maxBytes) {
+            throw new Error(`El archivo excede el límite de ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+        }
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let shaHex = '';
+        if (typeof crypto !== 'undefined' && crypto.subtle) {
+            const digest = await crypto.subtle.digest('SHA-256', bytes);
+            shaHex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        }
+        let bin = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+            bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+        }
+        return {
+            cancelled: false,
+            filename: file.name,
+            mime: file.type || 'application/octet-stream',
+            size: file.size,
+            base64: btoa(bin),
+            sha256: shaHex,
+        };
     }
 }

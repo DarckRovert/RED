@@ -14,6 +14,7 @@ export type RedPermissionScope =
     | 'ai'              // Query local quantized offline neural AI models
     | 'sensors'         // Read GPS coordinates, barometer, and device orientation
     | 'camera'          // Capture compressed photos or scan barcodes/QR codes via parent bridge
+    | 'microphone'      // Capture self-contained audio windows via parent bridge
     | 'clipboard';      // Read/write text to system clipboard
 
 export type RedAppCategory = 'market' | 'utility' | 'emergency' | 'games' | 'media' | 'social';
@@ -140,4 +141,40 @@ export interface RedIPCEvent<T = any> {
     appId: string;
     eventName: string;                  // e.g., 'mesh.message', 'theme.change'
     payload: T;
+}
+
+export interface LiveVisionOverlayBox {
+    bbox: [number, number, number, number];
+    label?: string;
+    color?: string;
+    score?: number;
+}
+
+export interface LiveVisionSessionConfig {
+    title?: string;
+    modes?: { id: string; label: string }[];
+    defaultMode?: string;
+    enableAudio?: boolean;
+    defaultFacingMode?: 'environment' | 'user';
+}
+
+export interface LiveVisionTurnPayload {
+    imageBase64: string;
+    width: number;
+    height: number;
+    audioBase64?: string;
+    audioFilename?: string;
+    prompt: string;
+    mode: string;
+    timestamp: number;
+}
+
+export interface LiveVisionStateUpdate {
+    status?: 'idle' | 'analyzing' | 'error';
+    answer?: string;
+    transcript?: string;
+    overlays?: LiveVisionOverlayBox[];
+    latencyMs?: number;
+    speak?: boolean;
+    lang?: string;
 }
