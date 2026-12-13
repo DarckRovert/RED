@@ -41,6 +41,8 @@ export class RedSDKBridge {
     private storagePrefix: string;
     private unsubscribeMeshRouter: (() => void) | null = null;
     private onTitleChange?: (title: string) => void;
+    private pendingRpcRequests: Map<string, { resolve: (val: any) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }> = new Map();
+    private rpcChunks: Map<string, { total: number; parts: string[]; ts: number }> = new Map();
 
     constructor(
         manifest: RedAppManifest,
@@ -110,6 +112,41 @@ export class RedSDKBridge {
                             payload: parsed.payload,
                             timestamp: parsed.timestamp || packet.timestamp || Date.now(),
                         });
+                    } else if (parsed.type === 'APP_RPC_RESP' && parsed.reqId) {
+                        const pending = this.pendingRpcRequests.get(String(parsed.reqId));
+                        if (pending) {
+                            clearTimeout(pending.timer);
+                            this.pendingRpcRequests.delete(String(parsed.reqId));
+                            if (parsed.ok === false) {
+                                pending.reject(new Error(String(parsed.error || 'RPC error')));
+                            } else {
+                                pending.resolve(parsed.result ?? parsed.payload);
+                            }
+                        }
+                    } else if (parsed.type === 'APP_RPC_CHUNK' && parsed.reqId) {
+                        const key = String(parsed.reqId);
+                        const entry = this.rpcChunks.get(key) || {
+                            total: Number(parsed.total || 1),
+                            parts: new Array(Number(parsed.total || 1)).fill(''),
+                            ts: Date.now(),
+                        };
+                        const idx = Number(parsed.idx || 0);
+                        if (idx >= 0 && idx < entry.total) {
+                            entry.parts[idx] = String(parsed.data || '');
+                        }
+                        this.rpcChunks.set(key, entry);
+                        if (entry.parts.every((p) => p !== '')) {
+                            this.rpcChunks.delete(key);
+                            try {
+                                const joined = JSON.parse(entry.parts.join(''));
+                                const pending = this.pendingRpcRequests.get(key);
+                                if (pending) {
+                                    clearTimeout(pending.timer);
+                                    this.pendingRpcRequests.delete(key);
+                                    pending.resolve(joined.result ?? joined.payload ?? joined);
+                                }
+                            } catch {}
+                        }
                     }
                 }
             } catch {}
@@ -260,6 +297,62 @@ export class RedSDKBridge {
                 const directPayload = new TextEncoder().encode(JSON.stringify(directEnvelope));
                 const status = await meshRouter.send(targetDid, directPayload);
                 return { status, targetDID: targetDid };
+            }
+
+            case 'mesh.rpc': {
+                this.requirePermission('mesh_direct');
+                this.setupMeshRouterListener();
+                const targetDid = String(params?.targetDID || '').trim();
+                const topic = String(params?.topic || 'rpc').trim();
+                if (!targetDid) throw new Error("targetDID es requerido para mesh.rpc.");
+                const timeoutMs = Math.max(1000, Math.min(45000, Number(params?.timeoutMs || 12000)));
+                const reqId = `rpc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+                const envelope = {
+                    type: 'APP_RPC_REQ',
+                    appId: this.manifest.id,
+                    reqId,
+                    topic,
+                    payload: params?.payload ?? {},
+                    timestamp: Date.now(),
+                };
+                const rawJson = JSON.stringify(envelope);
+                const CHUNK_SIZE = 18000;
+
+                const waitPromise = new Promise<any>((resolve, reject) => {
+                    const timer = setTimeout(() => {
+                        this.pendingRpcRequests.delete(reqId);
+                        reject(new Error(`Timeout RPC (${timeoutMs}ms) hacia ${targetDid.slice(0, 12)}`));
+                    }, timeoutMs);
+                    this.pendingRpcRequests.set(reqId, { resolve, reject, timer });
+                });
+
+                try {
+                    if (rawJson.length <= CHUNK_SIZE) {
+                        await meshRouter.send(targetDid, new TextEncoder().encode(rawJson));
+                    } else {
+                        const total = Math.ceil(rawJson.length / CHUNK_SIZE);
+                        for (let i = 0; i < total; i++) {
+                            const chunkEnv = {
+                                type: 'APP_RPC_REQ_CHUNK',
+                                appId: this.manifest.id,
+                                reqId,
+                                idx: i,
+                                total,
+                                data: rawJson.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE),
+                            };
+                            await meshRouter.send(targetDid, new TextEncoder().encode(JSON.stringify(chunkEnv)));
+                        }
+                    }
+                    return await waitPromise;
+                } catch (err) {
+                    const p = this.pendingRpcRequests.get(reqId);
+                    if (p) {
+                        clearTimeout(p.timer);
+                        this.pendingRpcRequests.delete(reqId);
+                    }
+                    throw err;
+                }
             }
 
             // --- 3. Pasarela de Pagos Multi-Rail ---
@@ -480,30 +573,66 @@ export class RedSDKBridge {
 
             case 'media.scanBarcode': {
                 this.requirePermission('camera');
+                // Tier 1: @capacitor-community/barcode-scanner nativo en Android/iOS
+                try {
+                    const { Capacitor } = await import('@capacitor/core');
+                    if (Capacitor.isNativePlatform()) {
+                        const { BarcodeScanner } = await import('@capacitor-community/barcode-scanner');
+                        const perm = await BarcodeScanner.checkPermission({ force: true });
+                        if (perm.granted) {
+                            document.documentElement.classList.add('scanner-active');
+                            document.body.classList.add('scanner-active');
+                            try {
+                                await BarcodeScanner.hideBackground();
+                                const scanRes = await BarcodeScanner.startScan();
+                                if (scanRes?.hasContent && scanRes.content) {
+                                    return {
+                                        supported: true,
+                                        cancelled: false,
+                                        rawValue: String(scanRes.content),
+                                        format: String(scanRes.format || 'native'),
+                                    };
+                                }
+                                return { supported: true, cancelled: true, rawValue: null, format: null };
+                            } finally {
+                                try { await BarcodeScanner.showBackground(); } catch {}
+                                try { await BarcodeScanner.stopScan(); } catch {}
+                                document.documentElement.classList.remove('scanner-active');
+                                document.body.classList.remove('scanner-active');
+                            }
+                        }
+                    }
+                } catch {}
+
+                // Tier 2: Web BarcodeDetector + captura comprimida
                 const Detector = (typeof window !== 'undefined' ? (window as any).BarcodeDetector : undefined);
-                if (!Detector) {
-                    return { supported: false, rawValue: null, format: null };
-                }
                 const photo = await this.captureCompressedPhoto(1600, 0.88);
                 if (photo.cancelled || !photo.dataUrl) {
-                    return { supported: true, cancelled: true, rawValue: null, format: null };
+                    return { supported: !!Detector, cancelled: true, rawValue: null, format: null };
                 }
-                try {
-                    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-                        const el = new Image();
-                        el.onload = () => resolve(el);
-                        el.onerror = () => reject(new Error('No se pudo decodificar la imagen capturada.'));
-                        el.src = photo.dataUrl!;
-                    });
-                    const detector = new Detector({ formats: ['qr_code', 'code_128', 'code_39', 'ean_13', 'ean_8', 'data_matrix'] });
-                    const codes = await detector.detect(img);
-                    if (codes && codes.length > 0) {
-                        return { supported: true, cancelled: false, rawValue: String(codes[0].rawValue || ''), format: String(codes[0].format || '') };
-                    }
-                    return { supported: true, cancelled: false, rawValue: null, format: null };
-                } catch {
-                    return { supported: false, rawValue: null, format: null };
+                if (Detector) {
+                    try {
+                        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+                            const el = new Image();
+                            el.onload = () => resolve(el);
+                            el.onerror = () => reject(new Error('No se pudo decodificar la imagen capturada.'));
+                            el.src = photo.dataUrl!;
+                        });
+                        const detector = new Detector({ formats: ['qr_code', 'code_128', 'code_39', 'ean_13', 'ean_8', 'data_matrix'] });
+                        const codes = await detector.detect(img);
+                        if (codes && codes.length > 0) {
+                            return { supported: true, cancelled: false, rawValue: String(codes[0].rawValue || ''), format: String(codes[0].format || '') };
+                        }
+                    } catch {}
                 }
+                // Tier 3: devolver foto comprimida para decodificacion asistida (NPU / Base)
+                return {
+                    supported: !!Detector,
+                    cancelled: false,
+                    rawValue: null,
+                    format: null,
+                    fallbackPhotoDataUrl: photo.dataUrl,
+                };
             }
 
             case 'ui.setHeaderTitle': {

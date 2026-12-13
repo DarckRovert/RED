@@ -18,6 +18,8 @@ export interface NodeCapacityAdvertisement {
     maxContextTokens: number;
     supportsStreaming: boolean;
     timestamp: number;
+    nodeRole?: 'consumer' | 'peer' | 'super_node';
+    trustedRingId?: string;
 }
 
 export interface HiveInferenceRequest {
@@ -30,6 +32,10 @@ export interface HiveInferenceRequest {
     temperature: number;
     stream: boolean;
     timestamp: number;
+    ttlHops?: number;
+    visitedNodes?: string[];
+    taskComplexity?: 'simple' | 'standard' | 'complex';
+    trustedRingId?: string;
 }
 
 export interface HiveInferenceStreamChunk {

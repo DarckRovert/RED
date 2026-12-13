@@ -83,6 +83,7 @@ export class RedAppBundleEngine {
         mesh: {
             broadcast: (topic, payload) => call('mesh.broadcast', { topic, payload }),
             sendDirect: (targetDID, payload) => call('mesh.sendDirect', { targetDID, payload }),
+            rpc: (targetDID, topic, payload, options) => call('mesh.rpc', { targetDID, topic, payload, ...(options || {}) }),
             subscribe: (topic, callback) => {
                 const eventName = 'mesh.message';
                 if (!eventListeners.has(eventName)) {

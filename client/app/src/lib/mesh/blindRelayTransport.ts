@@ -37,6 +37,8 @@ export class BlindRelayTransport {
     public isConnected: boolean = false;
     private reconnectTimers: Map<string, any> = new Map();
     private seenPayloadHashes: Set<string> = new Set();
+    private dynamicEndpoints: string[] = [];
+    private verifiedBeaconSeq: Map<string, number> = new Map();
 
     // Default Sovereign Relay Seed Pool
     // Users can run `red-node relay` on any server and add it to localStorage or env
@@ -99,6 +101,13 @@ export class BlindRelayTransport {
             return ['ws://127.0.0.1:7331/relay/ws'];
         }
 
+        // 0. Dynamic verified relay endpoints (e.g. from signed Ed25519 relay beacons)
+        const pageIsHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
+        for (const dyn of this.dynamicEndpoints) {
+            if (pageIsHttps && dyn.startsWith('ws://')) continue;
+            endpoints.push(dyn);
+        }
+
         // 1. Custom user-defined relay from localStorage
         try {
             const custom = localStorage.getItem('red_blind_relay_url');
@@ -128,6 +137,61 @@ export class BlindRelayTransport {
         }
 
         return Array.from(new Set(endpoints));
+    }
+
+    public addDynamicRelayEndpoint(url: string, priority: boolean = true): boolean {
+        const clean = (url || '').trim();
+        if (!clean) return false;
+        const isWss = clean.startsWith('wss://');
+        const isLocalWs = /^ws:\/\/(127\.0\.0\.1|localhost|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(clean);
+        if (!isWss && !isLocalWs) return false;
+
+        this.dynamicEndpoints = this.dynamicEndpoints.filter((u) => u !== clean);
+        if (priority) {
+            this.dynamicEndpoints.unshift(clean);
+        } else {
+            this.dynamicEndpoints.push(clean);
+        }
+        try {
+            localStorage.setItem('red_blind_relay_url', clean);
+        } catch {}
+        if (typeof window !== 'undefined') {
+            this.connectRelay(clean);
+        }
+        return true;
+    }
+
+    /**
+     * Verifies and applies a signed Ed25519 relay URL beacon (zero-domain dynamic tunnel discovery).
+     */
+    public async registerVerifiedRelayBeacon(beacon: {
+        did: string;
+        pubKeyHex: string;
+        url: string;
+        seq: number;
+        ts: number;
+        sigHex: string;
+    }): Promise<boolean> {
+        if (!beacon || !beacon.did || !beacon.pubKeyHex || !beacon.url || !beacon.sigHex) return false;
+        const cleanDid = this.cleanId(beacon.did);
+        const lastSeq = this.verifiedBeaconSeq.get(cleanDid) ?? -1;
+        if (typeof beacon.seq !== 'number' || beacon.seq <= lastSeq) return false;
+        if (Math.abs(Date.now() - Number(beacon.ts || 0)) > 15 * 60 * 1000) return false;
+
+        try {
+            const subtle = typeof crypto !== 'undefined' ? crypto.subtle : null;
+            if (!subtle) return false;
+            const pubBytes = this.hexToBytes(beacon.pubKeyHex.trim());
+            const sigBytes = this.hexToBytes(beacon.sigHex.trim());
+            const msgBytes = new TextEncoder().encode(`RED_RELAY_BEACON|${cleanDid}|${beacon.url.trim()}|${beacon.seq}|${beacon.ts}`);
+            const key = await subtle.importKey('raw', pubBytes.buffer as ArrayBuffer, { name: 'Ed25519' }, false, ['verify']);
+            const ok = await subtle.verify('Ed25519', key, sigBytes.buffer as ArrayBuffer, msgBytes);
+            if (!ok) return false;
+            this.verifiedBeaconSeq.set(cleanDid, beacon.seq);
+            return this.addDynamicRelayEndpoint(beacon.url, true);
+        } catch {
+            return false;
+        }
     }
 
     public updateIdentity(myId: string): void {

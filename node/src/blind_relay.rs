@@ -18,11 +18,12 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     net::SocketAddr,
+    path::PathBuf,
     sync::{
         atomic::{AtomicU64, AtomicUsize, Ordering},
         Arc,
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{mpsc, RwLock};
 use tracing::{debug, error, info, warn};
@@ -100,8 +101,10 @@ pub struct BlindRelayState {
     peers: Arc<RwLock<HashMap<String, mpsc::Sender<WsMessage>>>>,
     /// Registered push endpoints for offline waking: peer_id -> push URL
     push_endpoints: Arc<RwLock<HashMap<String, String>>>,
-    /// Ephemeral in-memory mailbox for offline sleeping nodes (max 32 envelopes per peer, 600s TTL)
-    pub offline_mailbox: Arc<RwLock<HashMap<String, Vec<(RelayMessage, Instant)>>>>,
+    /// Persistent encrypted mailbox for offline sleeping nodes (max 64 envelopes per peer, 7-day TTL)
+    pub offline_mailbox: Arc<RwLock<HashMap<String, Vec<(RelayMessage, u64)>>>>,
+    /// Optional disk path for durable offline mailbox persistence
+    mailbox_path: Option<PathBuf>,
     /// HTTP client for waking sleeping peers
     http_client: reqwest::Client,
     /// Metrics
@@ -115,6 +118,16 @@ pub struct BlindRelayState {
     pub max_packet_size: usize,
 }
 
+const MAILBOX_TTL_SECS: u64 = 7 * 24 * 3600;
+const MAILBOX_MAX_PER_PEER: usize = 64;
+
+fn current_epoch_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
 impl BlindRelayState {
     pub fn new(max_peers: usize) -> Self {
         let http_client = reqwest::Client::builder()
@@ -122,10 +135,45 @@ impl BlindRelayState {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
+        let mailbox_path = std::env::var("RED_RELAY_MAILBOX_PATH")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                if cfg!(test) {
+                    None
+                } else {
+                    Some(PathBuf::from("./data/blind_relay_mailbox.json"))
+                }
+            });
+
+        let mut loaded_mailbox: HashMap<String, Vec<(RelayMessage, u64)>> = HashMap::new();
+        if let Some(ref path) = mailbox_path {
+            if let Ok(raw) = std::fs::read_to_string(path) {
+                if let Ok(mut parsed) = serde_json::from_str::<HashMap<String, Vec<(RelayMessage, u64)>>>(&raw) {
+                    let now_s = current_epoch_secs();
+                    parsed.retain(|_, q| {
+                        q.retain(|(_, ts)| now_s.saturating_sub(*ts) <= MAILBOX_TTL_SECS);
+                        !q.is_empty()
+                    });
+                    loaded_mailbox = parsed;
+                    if !loaded_mailbox.is_empty() {
+                        info!(
+                            "[BlindRelay] Restored {} offline mailboxes from disk ({})",
+                            loaded_mailbox.len(),
+                            path.display()
+                        );
+                    }
+                }
+            }
+        }
+
         Self {
             peers: Arc::new(RwLock::new(HashMap::new())),
             push_endpoints: Arc::new(RwLock::new(HashMap::new())),
-            offline_mailbox: Arc::new(RwLock::new(HashMap::new())),
+            offline_mailbox: Arc::new(RwLock::new(loaded_mailbox)),
+            mailbox_path,
             http_client,
             active_peers_count: Arc::new(AtomicUsize::new(0)),
             total_messages: Arc::new(AtomicU64::new(0)),
@@ -135,6 +183,31 @@ impl BlindRelayState {
             max_peers,
             max_packet_size: 512 * 1024, // 512 KB max frame
         }
+    }
+
+    async fn persist_mailbox(&self) {
+        let Some(ref path) = self.mailbox_path else {
+            return;
+        };
+        let snapshot = {
+            let guard = self.offline_mailbox.read().await;
+            guard.clone()
+        };
+        let path_clone = path.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Some(parent) = path_clone.parent() {
+                if !parent.as_os_str().is_empty() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+            }
+            if let Ok(json) = serde_json::to_string(&snapshot) {
+                let tmp = path_clone.with_extension("json.tmp");
+                if std::fs::write(&tmp, json).is_ok() {
+                    let _ = std::fs::rename(&tmp, &path_clone);
+                }
+            }
+        })
+        .await;
     }
 
     /// Cleans an identity hash into canonical lowercase format
@@ -197,11 +270,10 @@ impl BlindRelayState {
         };
 
         if let Some(queue) = pending {
-            let now = Instant::now();
+            let now_s = current_epoch_secs();
             let mut delivered = 0;
             for (msg, queued_at) in queue {
-                // 10 minutes TTL
-                if now.duration_since(queued_at) <= Duration::from_secs(600) {
+                if now_s.saturating_sub(queued_at) <= MAILBOX_TTL_SECS {
                     if let Ok(json) = serde_json::to_string(&msg) {
                         let bytes_len = json.len() as u64;
                         if tx.send(WsMessage::Text(json)).await.is_ok() {
@@ -218,6 +290,7 @@ impl BlindRelayState {
                     delivered, clean
                 );
             }
+            self.persist_mailbox().await;
         }
 
         true
@@ -264,20 +337,20 @@ impl BlindRelayState {
             }
         }
 
-        // 2. Peer is offline/sleeping in Android Doze mode: buffer in ephemeral RAM mailbox
+        // 2. Peer is offline/sleeping in Android Doze mode: buffer in durable mailbox
         {
             let mut mailbox = self.offline_mailbox.write().await;
             let queue = mailbox.entry(clean_target.clone()).or_insert_with(Vec::new);
-            let now = Instant::now();
-            // Evict envelopes older than 10 minutes
+            let now_s = current_epoch_secs();
             queue.retain(|(_, queued_at)| {
-                now.duration_since(*queued_at) <= Duration::from_secs(600)
+                now_s.saturating_sub(*queued_at) <= MAILBOX_TTL_SECS
             });
-            if queue.len() >= 32 {
-                queue.remove(0); // Cap queue at 32 envelopes
+            if queue.len() >= MAILBOX_MAX_PER_PEER {
+                queue.remove(0);
             }
-            queue.push((delivery, now));
+            queue.push((delivery, now_s));
         }
+        self.persist_mailbox().await;
 
         // 3. Trigger asynchronous UnifiedPush wake ping if a push endpoint is registered
         let push_url = {

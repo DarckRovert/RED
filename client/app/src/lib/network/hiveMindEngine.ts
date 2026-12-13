@@ -26,6 +26,21 @@ class HiveMindEngineClass {
     private activeStreamListeners: Map<string, (chunk: HiveInferenceStreamChunk) => void> = new Map();
     private activeRequestResolvers: Map<string, (resp: HiveInferenceResponse) => void> = new Map();
     private broadcastIntervalId: any = null;
+    private trustedHiveDids: Set<string> = new Set();
+    private strictTrustMode: boolean = false;
+
+    public setTrustedHiveDids(dids: string[], strict: boolean = true): void {
+        this.trustedHiveDids = new Set(
+            (dids || []).map((d) => String(d || '').trim().toLowerCase().replace(/^did:red:/, '')).filter(Boolean)
+        );
+        this.strictTrustMode = strict;
+    }
+
+    private isTrustedPeer(did: string): boolean {
+        if (!this.strictTrustMode) return true;
+        const clean = String(did || '').trim().toLowerCase().replace(/^did:red:/, '');
+        return this.trustedHiveDids.has(clean);
+    }
 
     constructor() {
         this.listenToMesh();
@@ -105,6 +120,7 @@ class HiveMindEngineClass {
         if (!myId) myId = 'local_node';
 
         const cpuUsagePercent = Math.min(100, Math.round(10 + (this.activeRequestResolvers.size * 25) + (this.activeStreamListeners.size * 15)));
+        const isConsumerOnly = availableRamMb < 4096 || (!batt.isCharging && batt.level < 30);
 
         const ad: NodeCapacityAdvertisement = {
             nodeId: myId,
@@ -112,12 +128,15 @@ class HiveMindEngineClass {
             cpuUsagePercent,
             batteryLevel: batt.level,
             isCharging: batt.isCharging,
-            activeModel: activeModel?.isDownloaded
-                ? activeModel.id
-                : (sovereign?.url ? `lan:${sovereign.modelName || 'gravity-enterprise'}` : null),
+            activeModel: isConsumerOnly
+                ? null
+                : (activeModel?.isDownloaded
+                    ? activeModel.id
+                    : (sovereign?.url ? `lan:${sovereign.modelName || 'gravity-enterprise'}` : null)),
             maxContextTokens: 4096,
-            supportsStreaming: true,
-            timestamp: Date.now()
+            supportsStreaming: !isConsumerOnly,
+            timestamp: Date.now(),
+            nodeRole: isConsumerOnly ? 'consumer' : 'peer',
         };
 
         const payload = new TextEncoder().encode(JSON.stringify({
@@ -178,6 +197,14 @@ class HiveMindEngineClass {
     private async handleIncomingInferenceRequest(senderId: string, req: HiveInferenceRequest) {
         const start = performance.now();
         let myId = meshRouter.myIdentityHash || (typeof window !== 'undefined' ? localStorage.getItem('red_identity_hash') : '') || 'local_node';
+        if (!this.isTrustedPeer(senderId)) {
+            return;
+        }
+        const visited = Array.isArray(req.visitedNodes) ? req.visitedNodes : [];
+        const ttl = typeof req.ttlHops === 'number' ? req.ttlHops : 3;
+        if (ttl <= 0 || visited.includes(myId)) {
+            return;
+        }
         try {
             const copilotRes = await queryAICopilot(req.prompt, undefined, { allowHiveDelegation: false });
             const execTime = Math.round(performance.now() - start);
@@ -249,6 +276,8 @@ class HiveMindEngineClass {
 
         for (const [nodeId, ad] of this.knownNodeCapabilities.entries()) {
             if (nodeId === myId) continue;
+            if (!this.isTrustedPeer(nodeId)) continue;
+            if (ad.nodeRole === 'consumer') continue;
             if (now - ad.timestamp < 90_000 && ad.activeModel) {
                 validPeers.push(ad);
             }
@@ -256,8 +285,10 @@ class HiveMindEngineClass {
 
         if (validPeers.length === 0) return null;
 
-        // Puntuación normalizada multicriterio: RAM normalizada (0..1) + Batería normalizada (0..1)
+        // Puntuación normalizada multicriterio: Super-Nodo Base (+1000) > RAM + Batería
         validPeers.sort((a, b) => {
+            const roleBonusA = a.nodeRole === 'super_node' ? 1000 : 0;
+            const roleBonusB = b.nodeRole === 'super_node' ? 1000 : 0;
             const ramA = (typeof a.availableRamMb === 'number' && isFinite(a.availableRamMb) && a.availableRamMb > 0) ? a.availableRamMb : 512;
             const ramB = (typeof b.availableRamMb === 'number' && isFinite(b.availableRamMb) && b.availableRamMb > 0) ? b.availableRamMb : 512;
             const ramScoreA = Math.min(1, ramA / 8192);
@@ -268,8 +299,8 @@ class HiveMindEngineClass {
             const battScoreA = (batA / 100) * (batA < 20 ? 0.2 : 1.0) * (a.isCharging ? 1.2 : 1.0);
             const battScoreB = (batB / 100) * (batB < 20 ? 0.2 : 1.0) * (b.isCharging ? 1.2 : 1.0);
 
-            const totalScoreA = (ramScoreA * 0.5) + (battScoreA * 0.5);
-            const totalScoreB = (ramScoreB * 0.5) + (battScoreB * 0.5);
+            const totalScoreA = roleBonusA + (ramScoreA * 0.5) + (battScoreA * 0.5);
+            const totalScoreB = roleBonusB + (ramScoreB * 0.5) + (battScoreB * 0.5);
 
             return totalScoreB - totalScoreA;
         });
@@ -298,7 +329,9 @@ class HiveMindEngineClass {
             maxTokens: 512,
             temperature: 0.7,
             stream: !!onChunk,
-            timestamp: Date.now()
+            timestamp: Date.now(),
+            ttlHops: 2,
+            visitedNodes: [myId],
         };
 
         let fullAnswer = '';

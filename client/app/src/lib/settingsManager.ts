@@ -221,6 +221,9 @@ export interface UserPreferences {
     ringtoneType: RingtoneType;
     incomingRingtone?: RingtoneType;
     customStunServer: string;
+    customTurnServer?: string;
+    customTurnUsername?: string;
+    customTurnCredential?: string;
 
     noiseSuppression: boolean;
     autoSpeakerVideo: boolean;
@@ -258,6 +261,9 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
     videoQuality: 'sd480p',
     ringtoneType: 'tactical-alpha',
     customStunServer: 'stun:stun.l.google.com:19302',
+    customTurnServer: '',
+    customTurnUsername: '',
+    customTurnCredential: '',
     noiseSuppression: true,
     autoSpeakerVideo: true,
     biometricLock: false,

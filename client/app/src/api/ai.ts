@@ -13,6 +13,7 @@ export interface CopilotQueryOptions {
     structuredJson?: boolean;
     maxTokens?: number;
     allowHiveDelegation?: boolean;
+    taskComplexity?: 'simple' | 'standard' | 'complex';
 }
 
 /** Estado actual del motor Guardian IA */
@@ -98,6 +99,26 @@ export async function queryAICopilot(
         try {
             const { Capacitor } = await import('@capacitor/core');
             isNative = Capacitor.isNativePlatform();
+        } catch {}
+    }
+
+    // Router cognitivo: para tareas complejas, priorizar Colmena/Super-Nodo antes que un modelo local < 1B
+    const isTinyLocalModel = !!(activeModel && activeModel.isDownloaded && (activeModel.fileSizeMb || 0) < 900);
+    if (options?.taskComplexity === 'complex' && isTinyLocalModel && options?.allowHiveDelegation !== false) {
+        try {
+            const { HiveMindEngine } = await import('../lib/network/hiveMindEngine');
+            const bestPeer = HiveMindEngine.getBestAvailableNode();
+            if (bestPeer) {
+                const hiveResp = await HiveMindEngine.delegateInference(bestPeer, prompt);
+                if (hiveResp && hiveResp.fullAnswer && hiveResp.modelUsed !== 'Error') {
+                    return {
+                        answer: hiveResp.fullAnswer,
+                        topic_category: options?.taskType || categoryContext || 'Hive-SuperNode',
+                        source: `🐝 Mente Colmena (${hiveResp.modelUsed})`,
+                        execution_time_ms: hiveResp.executionTimeMs,
+                    };
+                }
+            }
         } catch {}
     }
 

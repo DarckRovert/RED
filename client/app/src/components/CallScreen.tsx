@@ -671,8 +671,8 @@ export default function CallScreen() {
                 // Connect local audio to visualizer
                 setupAudioVisualizer(stream);
 
-                // Setup STUN servers list with user custom STUN fallback
-                const stunServers = [
+                // Setup STUN/TURN servers list with user custom servers
+                const iceServers: RTCIceServer[] = [
                     { urls: "stun:stun.l.google.com:19302" },
                     { urls: "stun:stun1.l.google.com:19302" },
                     { urls: "stun:stun2.l.google.com:19302" },
@@ -682,12 +682,18 @@ export default function CallScreen() {
                     { urls: "stun:stun.sipgate.net:3478" }
                 ];
                 if (preferences?.customStunServer && preferences.customStunServer.startsWith("stun:")) {
-                    stunServers.unshift({ urls: preferences.customStunServer.trim() });
+                    iceServers.unshift({ urls: preferences.customStunServer.trim() });
+                }
+                if (preferences?.customTurnServer && /^(turns?:)/i.test(preferences.customTurnServer.trim())) {
+                    const turnEntry: RTCIceServer = { urls: preferences.customTurnServer.trim() };
+                    if (preferences.customTurnUsername) turnEntry.username = preferences.customTurnUsername.trim();
+                    if (preferences.customTurnCredential) turnEntry.credential = preferences.customTurnCredential;
+                    iceServers.unshift(turnEntry);
                 }
 
                 // Create WebRTC Peer Connection
                 const pc = new RTCPeerConnection({
-                    iceServers: stunServers,
+                    iceServers,
                     iceCandidatePoolSize: 10
                 });
                 peerRef.current = pc;
@@ -706,18 +712,36 @@ export default function CallScreen() {
                     t.direction = "sendrecv";
                 });
 
+                let iceRestartAttempts = 0;
+                let disconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
                 // ICE Connection State Handler
                 pc.oniceconnectionstatechange = () => {
                     console.warn('[WebRTC Call] ICE State:', pc.iceConnectionState);
                     if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
+                        if (disconnectTimer) { clearTimeout(disconnectTimer); disconnectTimer = null; }
+                        iceRestartAttempts = 0;
                         setStatus("CONECTADO (E2E DTLS-SRTP)");
                         setCallActive(true);
                         CallRingtoneEngine.stop();
                     } else if (pc.iceConnectionState === "failed") {
-                        setStatus("Reconectando canal P2P (ICE Restart)...");
-                        if (typeof pc.restartIce === "function") pc.restartIce();
+                        if (iceRestartAttempts < 2 && typeof pc.restartIce === "function") {
+                            iceRestartAttempts += 1;
+                            setStatus(`Reconectando canal P2P (ICE Restart #${iceRestartAttempts})...`);
+                            pc.restartIce();
+                        } else {
+                            setStatus("CGNAT simétrico detectado — Usa modo Walkie-Talkie / Notas de Voz por Relay");
+                        }
                     } else if (pc.iceConnectionState === "disconnected") {
                         setStatus("Reconectando canal P2P...");
+                        if (!disconnectTimer) {
+                            disconnectTimer = setTimeout(() => {
+                                if (pc.iceConnectionState === "disconnected" && iceRestartAttempts < 2 && typeof pc.restartIce === "function") {
+                                    iceRestartAttempts += 1;
+                                    pc.restartIce();
+                                }
+                            }, 4000);
+                        }
                     }
                 };
 

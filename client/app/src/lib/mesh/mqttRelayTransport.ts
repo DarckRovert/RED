@@ -75,6 +75,19 @@ export class MqttRelayTransport {
     this.myId = this.cleanId(myId);
   }
 
+  public subscribeBeaconForDid(hostDid: string): void {
+    const clean = this.cleanId(hostDid);
+    if (!clean) return;
+    const topic = `red/v65/beacon/${clean}`;
+    for (const [, entry] of this.brokerSockets) {
+      if (entry.isAuthed && entry.ws.readyState === WebSocket.OPEN) {
+        try {
+          this.subscribe(topic, 0, entry.ws);
+        } catch {}
+      }
+    }
+  }
+
   public updateIdentity(myId: string) {
     if (!myId) return;
     const clean = this.cleanId(myId);
@@ -588,6 +601,19 @@ export class MqttRelayTransport {
       }
 
       const payloadStr = new TextDecoder().decode(payload);
+
+      // 0) Signed Ed25519 Relay Beacon (dynamic zero-domain tunnel discovery)
+      if (topic.includes('/beacon/') && payloadStr.startsWith('{')) {
+        try {
+          const beacon = JSON.parse(payloadStr);
+          if (beacon && beacon.type === 'RED_RELAY_BEACON' && beacon.url && beacon.sigHex) {
+            import('./blindRelayTransport').then(({ blindRelay }) => {
+              blindRelay.registerVerifiedRelayBeacon(beacon).catch(() => {});
+            }).catch(() => {});
+            return;
+          }
+        } catch {}
+      }
 
       // A) Signaling message (SDP / ICE / Handshake)
       const isSignaling = topic.includes('/sig/') ||
