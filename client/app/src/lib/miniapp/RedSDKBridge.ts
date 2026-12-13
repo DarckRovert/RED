@@ -124,11 +124,19 @@ export class RedSDKBridge {
                             }
                         }
                     } else if (parsed.type === 'APP_RPC_CHUNK' && parsed.reqId) {
+                        const nowMs = Date.now();
+                        for (const [ck, cv] of this.rpcChunks.entries()) {
+                            if (nowMs - cv.ts > 60_000) this.rpcChunks.delete(ck);
+                        }
+                        const totalChunks = Number(parsed.total || 1);
+                        if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 64) {
+                            return;
+                        }
                         const key = String(parsed.reqId);
                         const entry = this.rpcChunks.get(key) || {
-                            total: Number(parsed.total || 1),
-                            parts: new Array(Number(parsed.total || 1)).fill(''),
-                            ts: Date.now(),
+                            total: totalChunks,
+                            parts: new Array(totalChunks).fill(''),
+                            ts: nowMs,
                         };
                         const idx = Number(parsed.idx || 0);
                         if (idx >= 0 && idx < entry.total) {
@@ -143,7 +151,11 @@ export class RedSDKBridge {
                                 if (pending) {
                                     clearTimeout(pending.timer);
                                     this.pendingRpcRequests.delete(key);
-                                    pending.resolve(joined.result ?? joined.payload ?? joined);
+                                    if (joined.ok === false) {
+                                        pending.reject(new Error(String(joined.error || 'RPC error')));
+                                    } else {
+                                        pending.resolve(joined.result ?? joined.payload ?? joined);
+                                    }
                                 }
                             } catch {}
                         }

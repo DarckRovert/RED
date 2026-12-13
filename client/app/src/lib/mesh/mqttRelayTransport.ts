@@ -36,6 +36,7 @@ export class MqttRelayTransport {
   private reconnectTimers: Map<string, any> = new Map();
   private reconnectAttempts: Map<string, number> = new Map();
   private pendingOutbox: OutboxItem[] = [];
+  private beaconDids: Set<string> = new Set();
 
   private static readonly MAX_OUTBOX_CAPACITY = 150;
   private static readonly OUTBOX_TTL_MS = 2 * 60 * 1000; // 2 minutes
@@ -78,6 +79,7 @@ export class MqttRelayTransport {
   public subscribeBeaconForDid(hostDid: string): void {
     const clean = this.cleanId(hostDid);
     if (!clean) return;
+    this.beaconDids.add(clean);
     const topic = `red/v65/beacon/${clean}`;
     for (const [, entry] of this.brokerSockets) {
       if (entry.isAuthed && entry.ws.readyState === WebSocket.OPEN) {
@@ -366,6 +368,9 @@ export class MqttRelayTransport {
       'red/v40/broadcast',
       'red/v32/broadcast'
     ];
+    for (const bd of this.beaconDids) {
+      topics.push(`red/v65/beacon/${bd}`);
+    }
 
     if (this.myId.length >= 8) {
       const short = this.myId.slice(0, 8);

@@ -725,6 +725,7 @@ export default function CallScreen() {
                         setCallActive(true);
                         CallRingtoneEngine.stop();
                     } else if (pc.iceConnectionState === "failed") {
+                        if (disconnectTimer) { clearTimeout(disconnectTimer); disconnectTimer = null; }
                         if (iceRestartAttempts < 2 && typeof pc.restartIce === "function") {
                             iceRestartAttempts += 1;
                             setStatus(`Reconectando canal P2P (ICE Restart #${iceRestartAttempts})...`);
@@ -732,6 +733,8 @@ export default function CallScreen() {
                         } else {
                             setStatus("CGNAT simétrico detectado — Usa modo Walkie-Talkie / Notas de Voz por Relay");
                         }
+                    } else if (pc.iceConnectionState === "closed") {
+                        if (disconnectTimer) { clearTimeout(disconnectTimer); disconnectTimer = null; }
                     } else if (pc.iceConnectionState === "disconnected") {
                         setStatus("Reconectando canal P2P...");
                         if (!disconnectTimer) {

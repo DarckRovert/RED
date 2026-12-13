@@ -182,6 +182,9 @@ export class BlindRelayTransport {
             const subtle = typeof crypto !== 'undefined' ? crypto.subtle : null;
             if (!subtle) return false;
             const pubBytes = this.hexToBytes(beacon.pubKeyHex.trim());
+            const derivedDigest = await subtle.digest('SHA-256', pubBytes.buffer as ArrayBuffer);
+            const derivedDid = this.bytesToHex(new Uint8Array(derivedDigest));
+            if (derivedDid !== cleanDid) return false;
             const sigBytes = this.hexToBytes(beacon.sigHex.trim());
             const msgBytes = new TextEncoder().encode(`RED_RELAY_BEACON|${cleanDid}|${beacon.url.trim()}|${beacon.seq}|${beacon.ts}`);
             const key = await subtle.importKey('raw', pubBytes.buffer as ArrayBuffer, { name: 'Ed25519' }, false, ['verify']);
