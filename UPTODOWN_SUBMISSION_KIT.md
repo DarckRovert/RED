@@ -1,4 +1,4 @@
-# 🛡️ Kit de Publicación y Aprobación en Uptodown — RED v126.1.0
+# 🛡️ Kit de Publicación y Aprobación en Uptodown — RED v126.4.5
 
 Este documento contiene todos los recursos, textos exactos y el dossier técnico para re-enviar **RED** a la **Consola de Desarrolladores de Uptodown** (`https://www.uptodown.dev/`) y garantizar su aprobación inmediata.
 
@@ -8,7 +8,7 @@ Este documento contiene todos los recursos, textos exactos y el dossier técnico
 
 | Tipo de Recurso | Ruta Local en tu PC | Especificaciones |
 | :--- | :--- | :--- |
-| **APK de Release** | `release-assets/red-v126.1.0-release.apk` *(o `red-latest.apk`)* | v126.1.0, 69.3 MB, Firma Dual v1+v2 Oficial: `CN=RED Sovereign Foundation` |
+| **APK de Release** | `release-assets/red-v126.4.5-release.apk` *(o `red-latest.apk`)* | v126.4.5, 66.3 MB, Firma Dual v1+v2 Oficial: `CN=RED Sovereign Foundation` |
 | **Icono de la App** | `release-assets/store_assets/icon_512.png` | 512 × 512 px, PNG alta resolución |
 | **Banner / Cabecera** | `release-assets/store_assets/feature_graphic_1024x500.png` | 1024 × 500 px, Gráfico promocional Cyber/Táctico |
 | **Captura 1 (Móvil)** | `release-assets/store_assets/screenshot_phone_1.png` | Radar P2P & Descubrimiento BLE Swarm |
@@ -25,7 +25,7 @@ Este documento contiene todos los recursos, textos exactos y el dossier técnico
 ### Datos Generales:
 * **Nombre de la Aplicación:** `RED — Sovereign Mesh OS & Tactical P2P` *(Evitar poner solo "RED" para que el equipo editorial distinga inmediatamente su propósito especializado)*
 * **ID de Paquete:** `f.red.app`
-* **Versión:** `126.1.0` (Build `126100`)
+* **Versión:** `126.4.5` (Build `126405`)
 * **Categoría Principal:** `Herramientas / Tools` o `Comunicación / Communication`
 * **Licencia:** `Open Source (AGPL-3.0)`
 * **Sitio Web:** `https://darckrovert.github.io/RED/`
@@ -79,7 +79,7 @@ CARACTERÍSTICAS PRINCIPALES:
 ```text
 Estimado equipo editorial de Uptodown:
 
-Agradecemos su revisión. Adjuntamos la versión de producción v126.1.0 de RED. La versión rechazada anteriormente (v108) era una versión preliminar desactualizada que no reflejaba la estabilidad actual del software.
+Agradecemos su revisión. Adjuntamos la versión de producción v126.4.5 de RED. La versión rechazada anteriormente (v108) era una versión preliminar desactualizada que no reflejaba la estabilidad actual del software.
 
 RED es un Sistema Operativo de Comunicaciones en Malla, Navegación Off-Grid y Economía Soberana Desconectada, diseñado específicamente para funcionar SIN CONEXIÓN A INTERNET y SIN SERVIDORES mediante enlaces directos entre dispositivos (Bluetooth LE, Wi-Fi Direct y LoRa).
 
@@ -111,7 +111,7 @@ La aplicación es completamente de código abierto bajo licencia AGPL-3.0 y cump
 2. Ve a la sección **Apps** y haz clic sobre **RED**.
 3. Cambia el estado a **Editar / Draft** (Borrador).
 4. Reemplaza el APK anterior subiendo el archivo:
-   `release-assets/red-v126.1.0-release.apk`
+   `release-assets/red-v126.4.5-release.apk`
 5. Actualiza los assets gráficos con los archivos de `release-assets/store_assets/` (Icono, Feature Graphic y Screenshots).
 6. Actualiza el título a `RED — Sovereign Mesh OS & Tactical P2P` y pega la descripción oficial.
 7. En el apartado de comentarios o notas al editor, pega las **"Notas para el Revisor"** del Punto 3.

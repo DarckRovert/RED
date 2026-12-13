@@ -1,4 +1,4 @@
-# 📋 Lista de Verificación de Release (Release Checklist) — RED v126.1.0
+# 📋 Lista de Verificación de Release (Release Checklist) — RED v126.4.5
 
 Este documento define el protocolo formal de validación y control de calidad previo a la publicación de cualquier versión de producción de **RED**.
 
@@ -23,12 +23,12 @@ Este documento define el protocolo formal de validación y control de calidad pr
 - [x] **Economía Soberana Off-Grid & Pedagogía:** Publicación de `SOVEREIGN_ECONOMY_MANIFESTO.md`, `MERCHANT_OFFLINE_GUIDE.md` e integración de `SovereignEconomyGuideModal.tsx` in-app.
 
 ### Sincronización de Versión & Documentación
-- [x] Versión **`v126.1.0`** unificada en los 37 archivos maestros (`version.ts`, `build.gradle`, Cargo workspaces, service workers y documentación).
-- [x] `ARCHITECTURE.md` → Sincronizado a v126.1.0 con 7 capas, Vivarium Biocibernético 3D, Hábitat In-Silico, MaleCNS Connectome, Kuramoto Sync y Duress Zeroize.
-- [x] `GOVERNANCE.md` → Sincronizado a v126.1.0 con Reglas de pre-flight build hygiene y SSOT atómico.
-- [x] `CHANGELOG.md` → Entrada de v126.1.0 registrando la Depuración Táctica Integral & Resiliencia C4ISR.
-- [x] `SHA256SUMS.txt` → Hash `0435766BE5EBA54B73E89F88872A43EF24DD2731308290215723B4CCC13B7CFB` para `red-v126.1.0-release.apk` y `red-latest.apk`.
-- [x] **Integridad Canónica:** `check_release_integrity.js --strict` ejecutado con **39/39 checks aprobados (100%)**.
+- [x] Versión **`v126.4.5`** unificada en los archivos maestros (`version.ts`, `build.gradle`, Cargo workspaces, service workers y documentación).
+- [x] `ARCHITECTURE.md` → Sincronizado a v126.4.5 con 7 capas, Vivarium Biocibernético 3D, Hábitat In-Silico, MaleCNS Connectome, Kuramoto Sync y Duress Zeroize.
+- [x] `GOVERNANCE.md` → Sincronizado a v126.4.5 con Reglas de pre-flight build hygiene y SSOT atómico.
+- [x] `CHANGELOG.md` → Entrada de v126.4.5 registrando la estabilización Android 15, BackHandler móvil, AuthWall síncrono y pulido UI.
+- [x] `SHA256SUMS.txt` → Hash `2A84A4C13D5D8A7B61EC6B7B76352546CC980E4B727929C07EAB415A3375BC19` para `red-v126.4.5-release.apk` y `red-latest.apk`.
+- [x] **Integridad Canónica:** `check_release_integrity.js --strict` ejecutado con **42/42 checks aprobados (100%)**.
 
 ### Higiene del Repositorio & Soberanía CI/CD
 - [x] **0 errores** de tipos TypeScript en la compilación de producción (`tsc --noEmit`).
@@ -40,17 +40,17 @@ Este documento define el protocolo formal de validación y control de calidad pr
 ## 🚀 2. Día de Lanzamiento (Release Day)
 
 ### Compilación y Firma de Artefactos
-- [x] **APK Android v126.1.0:** `release-assets/red-v126.1.0-release.apk` (69.3 MB) — SHA-256: `0435766BE5EBA54B73E89F88872A43EF24DD2731308290215723B4CCC13B7CFB`.
-- [x] **Verificación de Sumas de Comprobación:** Checksums SHA-256 publicados en `SHA256SUMS.txt` y `release-assets/RED-v126.1.0.apk.sha256`.
-- [x] **Validación en Hardware Real:** Desinstalación higiénica e instalación limpia en Motorola Moto G22 (`ZT322B386P`) y Lenovo Tab M9 (`HA2CHKZ2`). Ejecución en primer plano con 0 crashes en Logcat, telemetría de sensores en vivo (GPS, PDR, brújula magnética, radar BLE), nodo Rust libp2p inicializado y Vivarium 3D Three.js a 60 FPS.
+- [x] **APK Android v126.4.5:** `release-assets/red-v126.4.5-release.apk` (66.3 MB) — SHA-256: `2A84A4C13D5D8A7B61EC6B7B76352546CC980E4B727929C07EAB415A3375BC19`.
+- [x] **Verificación de Sumas de Comprobación:** Checksums SHA-256 publicados en `SHA256SUMS.txt` y `release-assets/RED-v126.4.5.apk.sha256`.
+- [x] **Validación en Hardware Real:** Instalación y verificación en Motorola Moto G22 (`ZT322B386P`) y Lenovo Tab (`HA2CHKZ2`) con 0 crashes en Logcat.
 
 ### Etiquetado y Despliegue Git
 - [x] Tag y Release oficial publicados en GitHub:
   ```bash
-  gh release create v126.1.0 "release-assets/red-latest.apk" "release-assets/red-v126.1.0-release.apk" "release-assets/SHA256SUMS.txt" --title "RED v126.1.0 — Depuración Táctica Profunda, Resiliencia C4ISR & Soberanía Anti-Billing CI/CD" --notes-file "release_notes_v126.1.0.md"
+  gh release create v126.4.5 "release-assets/red-v126.4.5-release.apk" "release-assets/red-latest.apk" "release-assets/SHA256SUMS.txt" "release-assets/RED-v126.4.5.apk.sha256" --title "RED v126.4.5 — Android 15 UI Fix, Mobile BackHandler & AuthWall Sync Guard" --notes-file "release_notes_v126.4.5.md" --latest
   ```
 - [x] Validar que GitHub Pages ([darckrovert.github.io/RED/](https://darckrovert.github.io/RED/)) responda HTTP 200.
-- [x] Publicar assets y notas de release en GitHub Releases v126.1.0 ([Releases v126.1.0](https://github.com/DarckRovert/RED/releases/tag/v126.1.0)).
+- [x] Publicar assets y notas de release en GitHub Releases v126.4.5 ([Releases v126.4.5](https://github.com/DarckRovert/RED/releases/tag/v126.4.5)).
 
 ---
 
@@ -62,7 +62,7 @@ Este documento define el protocolo formal de validación y control de calidad pr
 
 ### Procedimiento de Rollback de Emergencia
 Si se detecta una vulnerabilidad crítica o fallo fatal de desincronización en la malla:
-1. Crear rama de hotfix: `git checkout -b hotfix/v126.1.1`.
+1. Crear rama de hotfix: `git checkout -b hotfix/v126.4.6`.
 2. Aplicar el parche mínimo sin refactorizaciones cosméticas.
 3. Ejecutar la suite completa `tsc --noEmit` + `cargo test --workspace` + `check_release_integrity.js --strict`.
-4. Incrementar versión a `v126.1.1` y desplegar nueva release prioritaria.
+4. Incrementar versión a `v126.4.6` y desplegar nueva release prioritaria.

@@ -1,4 +1,4 @@
-# 🔴 RED — Guía de Inicio Rápido (v126.4.0 Sovereign Mesh OS)
+# 🔴 RED — Guía de Inicio Rápido (v126.4.5 Sovereign Mesh OS)
 
 RED es el sistema de comunicaciones tácticas, descentralizadas y cifradas de grado militar más avanzado del mundo, diseñado para operar tanto en redes globales descentralizadas como en aislamiento total fuera de línea (Off-Grid).
 
@@ -56,8 +56,8 @@ cd android
 
 ### 4. Instalación en Dispositivos Físicos mediante ADB
 ```bash
-# Instalación directa del APK oficial v126.4.0 desde la raíz del repositorio:
-adb install -r release-assets/red-v126.4.0-release.apk
+# Instalación directa del APK oficial v126.4.5 desde la raíz del repositorio:
+adb install -r release-assets/red-v126.4.5-release.apk
 
 # O instalar el alias canónico:
 adb install -r release-assets/red-latest.apk
