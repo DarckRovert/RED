@@ -84,6 +84,7 @@ export class RedAppBundleEngine {
             broadcast: (topic, payload) => call('mesh.broadcast', { topic, payload }),
             sendDirect: (targetDID, payload) => call('mesh.sendDirect', { targetDID, payload }),
             rpc: (targetDID, topic, payload, options) => call('mesh.rpc', { targetDID, topic, payload, ...(options || {}) }),
+            configureRelayTrust: (opts) => call('mesh.configureRelayTrust', opts || {}),
             subscribe: (topic, callback) => {
                 const eventName = 'mesh.message';
                 if (!eventListeners.has(eventName)) {

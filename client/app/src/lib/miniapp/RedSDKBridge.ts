@@ -355,6 +355,32 @@ export class RedSDKBridge {
                 }
             }
 
+            case 'mesh.configureRelayTrust': {
+                this.requirePermission('mesh_direct');
+                const hostDid = String(params?.hostDid || '').trim();
+                const relayUrl = String(params?.relayUrl || '').trim();
+                const trustedDids = Array.isArray(params?.trustedDids) ? params.trustedDids.map(String) : null;
+                if (hostDid) {
+                    try {
+                        const { mqttRelay } = await import('../mesh/mqttRelayTransport');
+                        mqttRelay.subscribeBeaconForDid(hostDid);
+                    } catch {}
+                }
+                if (relayUrl) {
+                    try {
+                        const { blindRelay } = await import('../mesh/blindRelayTransport');
+                        blindRelay.addDynamicRelayEndpoint(relayUrl, true);
+                    } catch {}
+                }
+                if (trustedDids) {
+                    try {
+                        const { HiveMindEngine } = await import('../network/hiveMindEngine');
+                        HiveMindEngine.setTrustedHiveDids(trustedDids, params?.strict !== false);
+                    } catch {}
+                }
+                return { configured: true, hostDid: hostDid || null };
+            }
+
             // --- 3. Pasarela de Pagos Multi-Rail ---
             case 'payments.requestPayment':
                 this.requirePermission('payments');
@@ -811,6 +837,12 @@ export class RedSDKBridge {
             this.unsubscribeMeshRouter();
             this.unsubscribeMeshRouter = null;
         }
+        for (const [, p] of this.pendingRpcRequests) {
+            clearTimeout(p.timer);
+            p.reject(new Error('Bridge destroyed'));
+        }
+        this.pendingRpcRequests.clear();
+        this.rpcChunks.clear();
         this.meshSubscriptions.clear();
         this.iframeWindow = null;
     }
