@@ -1,5 +1,12 @@
 # Changelog
 
+## [126.4.0] - 2026-12-12
+### Added
+- **Blind Relay & Offline Mailbox (`node/src/blind_relay.rs`, `blindRelayTransport.ts`, `mqttRelayTransport.ts`):** Durable `offline_mailbox` storage in Rust node (`red-node.exe`), Ed25519 beacons verified with `SHA-256(pub) == did`, and persistent `beaconDids` tracking across MQTT relay fallback.
+- **HiveMind Swarm Intelligence (`hiveMindProtocol.ts`, `hiveMindEngine.ts`, `api/ai.ts`):** Trusted `trustedHiveDids`, `ttlHops`, `visitedNodes` loop prevention, `consumer` role, `super_node` priority scheduling, and cognitive complexity routing.
+- **Native SDK & Calls (`RedSDKBridge.ts`, `RedAppBundleEngine.ts`, `CallScreen.tsx`, `settingsManager.ts`):** Native `scanBarcode`, `mesh.rpc`, `mesh.configureRelayTrust`, plus TURN/ICE Restart and Push-To-Talk (PTT) stability enhancements.
+- **Release Verification:** `check_release_integrity.js --strict` (41/41), `test-miniapp-edition-catalog.js` (14/14), `test-phase7-miniapps-payments.js` (62/62), `tsc --noEmit` (0 errors), and ADB smoke verification.
+
 ## [126.3.0] - 2026-12-12
 
 ### Añadido y Mejorado (Enrutador IA Soberano de 4 Niveles, Guardia RAM Android & Separación OTA)
