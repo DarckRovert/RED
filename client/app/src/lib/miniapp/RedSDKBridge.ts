@@ -70,6 +70,9 @@ export class RedSDKBridge {
     private audioMinBytes = 400;
     private wakeLockSentinel: any = null;
     private audioStopFlushResolver: (() => void) | null = null;
+    private stoppingRecorder: MediaRecorder | null = null;
+    private audioSessionGen = 0;
+    private destroyed = false;
 
     constructor(
         manifest: RedAppManifest,
@@ -112,6 +115,13 @@ export class RedSDKBridge {
 
     public updateGrantedPermissions(permissions: Set<RedPermissionScope>) {
         this.context.grantedPermissions = permissions;
+        if (!permissions.has('microphone')) {
+            this.stopAudioCaptureInternal().catch(() => {});
+        }
+        if (!permissions.has('camera') && this.liveVisionHandler) {
+            this.stopSpeech();
+            try { this.liveVisionHandler.onCloseLiveVision(); } catch {}
+        }
     }
 
     /**
@@ -169,16 +179,16 @@ export class RedSDKBridge {
                             parts: new Array(totalChunks).fill(''),
                             ts: nowMs,
                         };
-                        const idx = Number(parsed.idx || 0);
-                        if (idx >= 0 && idx < entry.total) {
+                        const idx = Number(parsed.idx);
+                        if (Number.isInteger(idx) && idx >= 0 && idx < entry.total) {
                             entry.parts[idx] = String(parsed.data || '');
                         }
                         this.rpcChunks.set(key, entry);
                         if (entry.parts.every((p) => p !== '')) {
                             this.rpcChunks.delete(key);
+                            const pending = this.pendingRpcRequests.get(key);
                             try {
                                 const joined = JSON.parse(entry.parts.join(''));
-                                const pending = this.pendingRpcRequests.get(key);
                                 if (pending) {
                                     clearTimeout(pending.timer);
                                     this.pendingRpcRequests.delete(key);
@@ -188,7 +198,13 @@ export class RedSDKBridge {
                                         pending.resolve(joined.result ?? joined.payload ?? joined);
                                     }
                                 }
-                            } catch {}
+                            } catch (parseErr) {
+                                if (pending) {
+                                    clearTimeout(pending.timer);
+                                    this.pendingRpcRequests.delete(key);
+                                    pending.reject(parseErr instanceof Error ? parseErr : new Error('Invalid chunked RPC JSON'));
+                                }
+                            }
                         }
                     }
                 }
@@ -269,14 +285,15 @@ export class RedSDKBridge {
             }
 
             case 'identity.verifySignature': {
-                const { signature, payload: sigPayloadRaw, data: sigDataRaw, timestamp: sigTs, signerPublicKey, signerDid } = params || {};
+                this.requirePermission('identity');
+                const { signature, payload: sigPayloadRaw, data: sigDataRaw, timestamp: sigTs, signerPublicKey, publicKey, signerDid } = params || {};
                 const sigPayload = sigPayloadRaw ?? sigDataRaw;
                 if (!signature || !sigPayload) return { valid: false, timestamp: Date.now() };
                 try {
                     if (signature.startsWith('ed25519_hmac_sha256:') || signature.startsWith('hmac_sha256:')) {
                         const prefix = signature.startsWith('ed25519_hmac_sha256:') ? 'ed25519_hmac_sha256:' : 'hmac_sha256:';
                         const privateKey = this.getOrCreateSigningKey();
-                        const expectedKey = signerPublicKey || privateKey;
+                        const expectedKey = signerPublicKey ?? publicKey ?? privateKey;
                         const effectiveSignerDid = signerDid || this.context.userDid;
                         const enc = new TextEncoder();
                         const vKey = await crypto.subtle.importKey(
@@ -348,7 +365,7 @@ export class RedSDKBridge {
                 const targetDid = String(params?.targetDID || '').trim();
                 const topic = String(params?.topic || 'rpc').trim();
                 if (!targetDid) throw new Error("targetDID es requerido para mesh.rpc.");
-                const timeoutMs = Math.max(1000, Math.min(45000, Number(params?.timeoutMs || 12000)));
+                const timeoutMs = Math.max(1000, Math.min(90000, Number(params?.timeoutMs || 12000)));
                 const reqId = `rpc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
                 const envelope = {
@@ -365,10 +382,12 @@ export class RedSDKBridge {
                 const waitPromise = new Promise<any>((resolve, reject) => {
                     const timer = setTimeout(() => {
                         this.pendingRpcRequests.delete(reqId);
+                        this.rpcChunks.delete(reqId);
                         reject(new Error(`Timeout RPC (${timeoutMs}ms) hacia ${targetDid.slice(0, 12)}`));
                     }, timeoutMs);
                     this.pendingRpcRequests.set(reqId, { resolve, reject, timer });
                 });
+                waitPromise.catch(() => {});
 
                 try {
                     if (rawJson.length <= CHUNK_SIZE) {
@@ -394,6 +413,7 @@ export class RedSDKBridge {
                         clearTimeout(p.timer);
                         this.pendingRpcRequests.delete(reqId);
                     }
+                    this.rpcChunks.delete(reqId);
                     throw err;
                 }
             }
@@ -775,7 +795,6 @@ export class RedSDKBridge {
             }
 
             case 'media.stopAudioCapture': {
-                this.requirePermission('microphone');
                 await this.stopAudioCaptureInternal();
                 return { stopped: true, seq: this.audioSeq };
             }
@@ -815,6 +834,7 @@ export class RedSDKBridge {
             }
 
             case 'media.updateLiveVisionState': {
+                this.requirePermission('camera');
                 if (this.liveVisionHandler) {
                     const st: LiveVisionStateUpdate = params || {};
                     this.liveVisionHandler.onUpdateLiveVision(st);
@@ -826,9 +846,11 @@ export class RedSDKBridge {
             }
 
             case 'media.closeLiveVisionSession': {
+                this.stopSpeech();
                 if (this.liveVisionHandler) {
                     this.liveVisionHandler.onCloseLiveVision();
                 }
+                this.sendEvent('media.visionClosed', { reason: 'api', timestamp: Date.now() });
                 return { closed: true };
             }
 
@@ -910,22 +932,20 @@ export class RedSDKBridge {
                 input.style.pointerEvents = 'none';
                 let settled = false;
                 let focusTimer: ReturnType<typeof setTimeout> | null = null;
+                const onFocus = () => {
+                    focusTimer = setTimeout(() => cleanup(input.files?.[0] || null), 1800);
+                };
                 const cleanup = (picked: File | null) => {
                     if (settled) return;
                     settled = true;
+                    window.removeEventListener('focus', onFocus);
                     if (focusTimer) clearTimeout(focusTimer);
                     input.remove();
                     resolve(picked);
                 };
                 input.onchange = () => cleanup(input.files?.[0] || null);
                 input.addEventListener('cancel', () => cleanup(null), { once: true });
-                window.addEventListener(
-                    'focus',
-                    () => {
-                        focusTimer = setTimeout(() => cleanup(input.files?.[0] || null), 1800);
-                    },
-                    { once: true }
-                );
+                window.addEventListener('focus', onFocus, { once: true });
                 document.body.appendChild(input);
                 input.click();
             });
@@ -1010,7 +1030,29 @@ export class RedSDKBridge {
         this.iframeWindow.postMessage(evt, '*');
     }
 
+    public resetSession() {
+        this.stopSpeech();
+        this.stopAudioCaptureInternal().catch(() => {});
+        if (this.liveVisionHandler) {
+            try { this.liveVisionHandler.onCloseLiveVision(); } catch {}
+        }
+        if (this.unsubscribeMeshRouter) {
+            this.unsubscribeMeshRouter();
+            this.unsubscribeMeshRouter = null;
+        }
+        for (const [, p] of this.pendingRpcRequests) {
+            clearTimeout(p.timer);
+            p.reject(new Error('Session reloaded'));
+        }
+        this.pendingRpcRequests.clear();
+        this.rpcChunks.clear();
+        this.meshSubscriptions.clear();
+    }
+
     public destroy() {
+        this.destroyed = true;
+        this.audioSessionGen += 1;
+        this.stopSpeech();
         this.stopAudioCaptureInternal().catch(() => {});
         if (this.liveVisionHandler) {
             try { this.liveVisionHandler.onCloseLiveVision(); } catch {}
@@ -1027,6 +1069,14 @@ export class RedSDKBridge {
         this.rpcChunks.clear();
         this.meshSubscriptions.clear();
         this.iframeWindow = null;
+    }
+
+    private stopSpeech() {
+        try {
+            if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+        } catch {}
     }
 
     private speakText(text: string, lang = 'es-PE') {
@@ -1051,6 +1101,7 @@ export class RedSDKBridge {
             };
             req.onsuccess = () => resolve(req.result);
             req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+            req.onblocked = () => reject(new Error('IndexedDB blocked'));
         });
     }
 
@@ -1061,10 +1112,23 @@ export class RedSDKBridge {
         }
         const db = await this.openOutboxDb();
         await new Promise<void>((resolve, reject) => {
-            const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-            tx.objectStore(OUTBOX_STORE).put(record);
-            tx.oncomplete = () => { db.close(); resolve(); };
-            tx.onerror = () => { db.close(); reject(tx.error); };
+            let closed = false;
+            const closeOnce = () => {
+                if (!closed) {
+                    closed = true;
+                    try { db.close(); } catch {}
+                }
+            };
+            try {
+                const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+                tx.objectStore(OUTBOX_STORE).put(record);
+                tx.oncomplete = () => { closeOnce(); resolve(); };
+                tx.onerror = () => { closeOnce(); reject(tx.error || new Error('IndexedDB write failed')); };
+                tx.onabort = () => { closeOnce(); reject(tx.error || new Error('IndexedDB transaction aborted')); };
+            } catch (err) {
+                closeOnce();
+                reject(err);
+            }
         });
     }
 
@@ -1077,16 +1141,30 @@ export class RedSDKBridge {
         }
         const db = await this.openOutboxDb();
         return await new Promise<any[]>((resolve, reject) => {
-            const tx = db.transaction(OUTBOX_STORE, 'readonly');
-            const req = tx.objectStore(OUTBOX_STORE).getAll();
-            req.onsuccess = () => {
-                db.close();
-                const list = (req.result || [])
-                    .filter((v: any) => String(v?.key || '').startsWith(prefix))
-                    .sort((a: any, b: any) => (a.createdAt || 0) - (b.createdAt || 0));
-                resolve(list);
+            let closed = false;
+            const closeOnce = () => {
+                if (!closed) {
+                    closed = true;
+                    try { db.close(); } catch {}
+                }
             };
-            req.onerror = () => { db.close(); reject(req.error); };
+            try {
+                const tx = db.transaction(OUTBOX_STORE, 'readonly');
+                const req = tx.objectStore(OUTBOX_STORE).getAll();
+                req.onsuccess = () => {
+                    closeOnce();
+                    const list = (req.result || [])
+                        .filter((v: any) => String(v?.key || '').startsWith(prefix))
+                        .sort((a: any, b: any) => (a.createdAt || 0) - (b.createdAt || 0));
+                    resolve(list);
+                };
+                req.onerror = () => { closeOnce(); reject(req.error || new Error('IndexedDB query failed')); };
+                tx.onerror = () => { closeOnce(); reject(tx.error || new Error('IndexedDB query tx failed')); };
+                tx.onabort = () => { closeOnce(); reject(tx.error || new Error('IndexedDB query aborted')); };
+            } catch (err) {
+                closeOnce();
+                reject(err);
+            }
         });
     }
 
@@ -1097,10 +1175,23 @@ export class RedSDKBridge {
         }
         const db = await this.openOutboxDb();
         await new Promise<void>((resolve, reject) => {
-            const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-            tx.objectStore(OUTBOX_STORE).delete(key);
-            tx.oncomplete = () => { db.close(); resolve(); };
-            tx.onerror = () => { db.close(); reject(tx.error); };
+            let closed = false;
+            const closeOnce = () => {
+                if (!closed) {
+                    closed = true;
+                    try { db.close(); } catch {}
+                }
+            };
+            try {
+                const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+                tx.objectStore(OUTBOX_STORE).delete(key);
+                tx.oncomplete = () => { closeOnce(); resolve(); };
+                tx.onerror = () => { closeOnce(); reject(tx.error || new Error('IndexedDB delete failed')); };
+                tx.onabort = () => { closeOnce(); reject(tx.error || new Error('IndexedDB delete aborted')); };
+            } catch (err) {
+                closeOnce();
+                reject(err);
+            }
         });
     }
 
@@ -1115,11 +1206,16 @@ export class RedSDKBridge {
         return btoa(bin);
     }
 
+    private pickSupportedAudioMime(): string | undefined {
+        if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+            return undefined;
+        }
+        const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+        return candidates.find((m) => MediaRecorder.isTypeSupported(m));
+    }
+
     private spawnAudioWindow(stream: MediaStream) {
-        const mime =
-            typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-                ? 'audio/webm;codecs=opus'
-                : 'audio/webm';
+        const mime = this.pickSupportedAudioMime();
         const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
         const parts: BlobPart[] = [];
         const winStart = (Date.now() - this.audioStartTs) / 1000.0;
@@ -1129,16 +1225,16 @@ export class RedSDKBridge {
         };
         mr.onstop = async () => {
             const winEnd = (Date.now() - this.audioStartTs) / 1000.0;
-            const full = new Blob(parts, { type: mr.mimeType || 'audio/webm' });
+            const full = new Blob(parts, { type: mr.mimeType || mime || 'audio/webm' });
             try {
-                if (full.size >= this.audioMinBytes) {
+                if (full.size >= this.audioMinBytes && !this.destroyed) {
                     const base64 = await this.blobToBase64(full);
                     this.audioSeq += 1;
-                    const ext = full.type.includes('ogg') ? 'ogg' : 'webm';
+                    const ext = full.type.includes('mp4') ? 'm4a' : full.type.includes('ogg') ? 'ogg' : 'webm';
                     this.sendEvent('media.audioChunk', {
                         seq: this.audioSeq,
                         base64,
-                        mime: full.type || 'audio/webm',
+                        mime: full.type || mime || 'audio/webm',
                         filename: `chunk_${this.audioSeq}.${ext}`,
                         startSec: Math.max(0, winStart),
                         endSec: Math.max(winStart, winEnd),
@@ -1147,9 +1243,10 @@ export class RedSDKBridge {
                     });
                 }
             } catch {} finally {
-                if (this.audioStopFlushResolver) {
+                if (this.audioStopFlushResolver && this.stoppingRecorder === mr) {
                     const resolveFlush = this.audioStopFlushResolver;
                     this.audioStopFlushResolver = null;
+                    this.stoppingRecorder = null;
                     resolveFlush();
                 }
             }
@@ -1160,42 +1257,69 @@ export class RedSDKBridge {
 
     private async startAudioCaptureInternal(windowMs: number): Promise<{ started: boolean; windowMs: number }> {
         await this.stopAudioCaptureInternal();
+        if (this.destroyed) {
+            throw new Error('Bridge destroyed');
+        }
         if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
             throw new Error('Captura de micrófono no soportada en este dispositivo.');
         }
+        const gen = ++this.audioSessionGen;
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (this.destroyed || gen !== this.audioSessionGen) {
+            stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+            throw new Error('Captura de audio cancelada.');
+        }
         this.audioStream = stream;
         this.audioStartTs = Date.now();
         this.audioSeq = 0;
 
+        let lock: any = null;
         try {
             if ('wakeLock' in navigator && (navigator as any).wakeLock?.request) {
-                this.wakeLockSentinel = await (navigator as any).wakeLock.request('screen');
+                lock = await (navigator as any).wakeLock.request('screen');
             }
         } catch {}
+        if (this.destroyed || gen !== this.audioSessionGen) {
+            if (lock) { try { await lock.release(); } catch {} }
+            stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+            if (this.audioStream === stream) this.audioStream = null;
+            throw new Error('Captura de audio cancelada.');
+        }
+        this.wakeLockSentinel = lock;
 
-        this.spawnAudioWindow(stream);
+        try {
+            this.spawnAudioWindow(stream);
+        } catch (err) {
+            await this.stopAudioCaptureInternal();
+            throw err;
+        }
         this.audioInterval = setInterval(() => {
-            if (!this.audioStream) return;
+            if (!this.audioStream || this.destroyed || gen !== this.audioSessionGen) return;
             const prev = this.audioRecorder;
             if (prev && prev.state === 'recording') {
                 try { prev.stop(); } catch {}
             }
-            this.spawnAudioWindow(this.audioStream);
+            try {
+                this.spawnAudioWindow(this.audioStream);
+            } catch {}
         }, windowMs);
 
         return { started: true, windowMs };
     }
 
     private async stopAudioCaptureInternal(): Promise<void> {
+        this.audioSessionGen += 1;
         if (this.audioInterval) {
             clearInterval(this.audioInterval);
             this.audioInterval = null;
         }
         if (this.audioRecorder && this.audioRecorder.state === 'recording') {
+            const mrToStop = this.audioRecorder;
+            this.stoppingRecorder = mrToStop;
             const flushPromise = new Promise<void>((resolve) => {
                 const timer = setTimeout(() => {
                     this.audioStopFlushResolver = null;
+                    this.stoppingRecorder = null;
                     resolve();
                 }, 2500);
                 this.audioStopFlushResolver = () => {
@@ -1204,12 +1328,13 @@ export class RedSDKBridge {
                 };
             });
             try {
-                this.audioRecorder.stop();
+                mrToStop.stop();
                 await flushPromise;
             } catch {
                 if (this.audioStopFlushResolver) {
                     const fn = this.audioStopFlushResolver;
                     this.audioStopFlushResolver = null;
+                    this.stoppingRecorder = null;
                     fn();
                 }
             }
@@ -1240,21 +1365,30 @@ export class RedSDKBridge {
             input.style.opacity = '0';
             input.style.pointerEvents = 'none';
             let settled = false;
+            let focusTimer: ReturnType<typeof setTimeout> | null = null;
+            const onFocus = () => {
+                focusTimer = setTimeout(() => { if (!settled) cleanup(input.files?.[0] || null); }, 1800);
+            };
             const cleanup = (picked: File | null) => {
                 if (settled) return;
                 settled = true;
+                window.removeEventListener('focus', onFocus);
+                if (focusTimer) clearTimeout(focusTimer);
                 input.remove();
                 resolve(picked);
             };
             input.onchange = () => cleanup(input.files?.[0] || null);
-            const onFocus = () => setTimeout(() => { if (!settled) cleanup(input.files?.[0] || null); }, 450);
+            input.addEventListener('cancel', () => cleanup(null), { once: true });
             window.addEventListener('focus', onFocus, { once: true });
             document.body.appendChild(input);
             input.click();
         });
         if (!file) return { cancelled: true };
         if (file.size > maxBytes) {
-            throw new Error(`El archivo excede el límite de ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+            const limitLabel = maxBytes < 1024 * 1024
+                ? `${Math.max(1, Math.round(maxBytes / 1024))} KB`
+                : `${(maxBytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`;
+            throw new Error(`El archivo excede el límite de ${limitLabel}.`);
         }
         const buf = await file.arrayBuffer();
         const bytes = new Uint8Array(buf);

@@ -26,6 +26,22 @@ async function blobToRawBase64(blob: Blob): Promise<string> {
     return btoa(bin);
 }
 
+function pickSupportedAudioMime(): string | undefined {
+    if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+        return undefined;
+    }
+    const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+    return candidates.find((m) => MediaRecorder.isTypeSupported(m));
+}
+
+function stopSpeechSynthesis() {
+    try {
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+        }
+    } catch {}
+}
+
 export const LiveVisionSessionModal: React.FC<LiveVisionSessionModalProps> = ({
     config,
     state,
@@ -38,6 +54,9 @@ export const LiveVisionSessionModal: React.FC<LiveVisionSessionModalProps> = ({
     const voiceRecRef = useRef<MediaRecorder | null>(null);
     const voiceStreamRef = useRef<MediaStream | null>(null);
     const lastFrameSizeRef = useRef<{ w: number; h: number }>({ w: 640, h: 480 });
+    const mountedRef = useRef<boolean>(true);
+    const abortVoiceRef = useRef<boolean>(false);
+    const voiceStartingRef = useRef<boolean>(false);
 
     const [facingMode, setFacingMode] = useState<'environment' | 'user'>(
         config.defaultFacingMode === 'user' ? 'user' : 'environment'
@@ -49,20 +68,72 @@ export const LiveVisionSessionModal: React.FC<LiveVisionSessionModalProps> = ({
     const [cameraError, setCameraError] = useState<string | null>(null);
     const [recordingVoice, setRecordingVoice] = useState<boolean>(false);
 
-    const stopStreams = useCallback(() => {
-        if (voiceRecRef.current && voiceRecRef.current.state === 'recording') {
-            try { voiceRecRef.current.stop(); } catch {}
+    const promptRef = useRef<string>(prompt);
+    const modeRef = useRef<string>(mode);
+    const onTurnRef = useRef(onTurn);
+    promptRef.current = prompt;
+    modeRef.current = mode;
+    onTurnRef.current = onTurn;
+
+    const clearOverlayCanvas = useCallback(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }, []);
+
+    const syncVideoDims = useCallback(() => {
+        const video = videoRef.current;
+        if (!video || !video.videoWidth || !video.videoHeight) return;
+        const maxDim = 640;
+        const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
+        const w = Math.max(1, Math.round(video.videoWidth * scale));
+        const h = Math.max(1, Math.round(video.videoHeight * scale));
+        lastFrameSizeRef.current = { w, h };
+        const canvas = canvasRef.current;
+        if (canvas && (canvas.width !== w || canvas.height !== h)) {
+            canvas.width = w;
+            canvas.height = h;
         }
-        voiceRecRef.current = null;
-        if (voiceStreamRef.current) {
-            voiceStreamRef.current.getTracks().forEach((t) => { try { t.stop(); } catch {} });
-            voiceStreamRef.current = null;
-        }
+    }, []);
+
+    const stopCameraStream = useCallback(() => {
         if (streamRef.current) {
             streamRef.current.getTracks().forEach((t) => { try { t.stop(); } catch {} });
             streamRef.current = null;
         }
-    }, []);
+        if (videoRef.current) {
+            try { videoRef.current.srcObject = null; } catch {}
+        }
+        clearOverlayCanvas();
+    }, [clearOverlayCanvas]);
+
+    const stopStreams = useCallback(() => {
+        abortVoiceRef.current = true;
+        stopSpeechSynthesis();
+        if (voiceRecRef.current) {
+            const mr = voiceRecRef.current;
+            mr.ondataavailable = null;
+            mr.onstop = null;
+            if (mr.state === 'recording') {
+                try { mr.stop(); } catch {}
+            }
+            voiceRecRef.current = null;
+        }
+        if (voiceStreamRef.current) {
+            voiceStreamRef.current.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+            voiceStreamRef.current = null;
+        }
+        stopCameraStream();
+    }, [stopCameraStream]);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+            stopStreams();
+        };
+    }, [stopStreams]);
 
     useEffect(() => {
         const unregister = BackHandlerRegistry.register(() => {
@@ -77,16 +148,13 @@ export const LiveVisionSessionModal: React.FC<LiveVisionSessionModalProps> = ({
         let cancelled = false;
         const startCamera = async () => {
             setCameraError(null);
-            if (streamRef.current) {
-                streamRef.current.getTracks().forEach((t) => { try { t.stop(); } catch {} });
-                streamRef.current = null;
-            }
+            stopCameraStream();
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({
                     video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
                     audio: false,
                 });
-                if (cancelled) {
+                if (cancelled || !mountedRef.current) {
                     stream.getTracks().forEach((t) => t.stop());
                     return;
                 }
@@ -95,15 +163,16 @@ export const LiveVisionSessionModal: React.FC<LiveVisionSessionModalProps> = ({
                     videoRef.current.srcObject = stream;
                 }
             } catch (err: any) {
+                if (cancelled || !mountedRef.current) return;
                 setCameraError(String(err?.message || 'No se pudo iniciar la cámara.'));
             }
         };
         startCamera();
         return () => {
             cancelled = true;
-            stopStreams();
+            stopCameraStream();
         };
-    }, [facingMode, stopStreams]);
+    }, [facingMode, stopCameraStream]);
 
     // Draw overlays on synced canvas matched to last sent 640px frame dimensions
     useEffect(() => {
@@ -171,14 +240,18 @@ export const LiveVisionSessionModal: React.FC<LiveVisionSessionModalProps> = ({
             setCameraError('Cámara aún no lista para capturar frame.');
             return;
         }
-        onTurn({
+        const activePrompt = promptRef.current.trim();
+        if (activePrompt) {
+            setPrompt('');
+        }
+        onTurnRef.current({
             imageBase64: frame.imageBase64,
             width: frame.width,
             height: frame.height,
             audioBase64,
             audioFilename,
-            prompt: prompt.trim(),
-            mode,
+            prompt: activePrompt,
+            mode: modeRef.current,
             timestamp: Date.now(),
         });
     };
@@ -189,27 +262,34 @@ export const LiveVisionSessionModal: React.FC<LiveVisionSessionModalProps> = ({
             setRecordingVoice(false);
             return;
         }
+        if (voiceStartingRef.current) return;
+        voiceStartingRef.current = true;
+        abortVoiceRef.current = false;
+        let vStream: MediaStream | null = null;
         try {
-            const vStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            vStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (!mountedRef.current || abortVoiceRef.current) {
+                vStream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+                return;
+            }
             voiceStreamRef.current = vStream;
-            const mime =
-                typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-                    ? 'audio/webm;codecs=opus'
-                    : 'audio/webm';
+            const mime = pickSupportedAudioMime();
             const mr = new MediaRecorder(vStream, mime ? { mimeType: mime } : undefined);
             const parts: BlobPart[] = [];
             mr.ondataavailable = (ev) => {
                 if (ev.data && ev.data.size > 0) parts.push(ev.data);
             };
             mr.onstop = async () => {
-                vStream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
-                voiceStreamRef.current = null;
-                voiceRecRef.current = null;
-                setRecordingVoice(false);
-                const full = new Blob(parts, { type: mr.mimeType || 'audio/webm' });
+                if (vStream) vStream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+                if (voiceStreamRef.current === vStream) voiceStreamRef.current = null;
+                if (voiceRecRef.current === mr) voiceRecRef.current = null;
+                if (mountedRef.current) setRecordingVoice(false);
+                if (abortVoiceRef.current || !mountedRef.current) return;
+                const full = new Blob(parts, { type: mr.mimeType || mime || 'audio/webm' });
                 if (full.size >= 300) {
                     const b64 = await blobToRawBase64(full);
-                    const ext = full.type.includes('ogg') ? 'ogg' : 'webm';
+                    if (abortVoiceRef.current || !mountedRef.current) return;
+                    const ext = full.type.includes('mp4') ? 'm4a' : full.type.includes('ogg') ? 'ogg' : 'webm';
                     submitFrameTurn(b64, `voice_turn.${ext}`);
                 } else {
                     submitFrameTurn();
@@ -219,7 +299,15 @@ export const LiveVisionSessionModal: React.FC<LiveVisionSessionModalProps> = ({
             voiceRecRef.current = mr;
             setRecordingVoice(true);
         } catch (err: any) {
-            setCameraError(String(err?.message || 'No se pudo activar micrófono.'));
+            if (vStream) {
+                vStream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+                if (voiceStreamRef.current === vStream) voiceStreamRef.current = null;
+            }
+            if (mountedRef.current) {
+                setCameraError(String(err?.message || 'No se pudo activar micrófono.'));
+            }
+        } finally {
+            voiceStartingRef.current = false;
         }
     };
 
@@ -290,6 +378,8 @@ export const LiveVisionSessionModal: React.FC<LiveVisionSessionModalProps> = ({
                     autoPlay
                     playsInline
                     muted
+                    onLoadedMetadata={syncVideoDims}
+                    onResize={syncVideoDims}
                     style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                 />
                 <canvas

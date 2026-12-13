@@ -48,8 +48,17 @@ assert(bridgeSrc.includes('red_miniapp_outbox_v1'), 'RedSDKBridge uses Host Shel
 
 assert(modalSrc.includes('LiveVisionSessionModal'), 'LiveVisionSessionModal component exists');
 assert(modalSrc.includes('BackHandlerRegistry'), 'LiveVisionSessionModal hooks BackHandlerRegistry');
+assert(modalSrc.includes('abortVoiceRef'), 'LiveVisionSessionModal prevents phantom turn on stopStreams');
+assert(bundleSrc.includes("method === 'mesh.rpc'"), 'RedAppBundleEngine dynamically scales mesh.rpc timeout');
+assert(bundleSrc.includes('signerPublicKey: publicKey'), 'RedAppBundleEngine maps publicKey to signerPublicKey');
+assert(bundleSrc.includes("call('media.stopAudioCapture', {}).finally("), 'RedAppBundleEngine clears media.audioChunk in stopAudioCapture.finally after flush');
+assert(bundleSrc.includes("call('media.closeLiveVisionSession', {}).finally("), 'RedAppBundleEngine clears vision listeners in closeLiveVisionSession.finally');
+assert(bridgeSrc.includes('Math.min(90000'), 'RedSDKBridge allows mesh.rpc timeouts up to 90s');
+assert(bridgeSrc.includes('stoppingRecorder'), 'RedSDKBridge matches audioStopFlushResolver to active recorder');
+assert(bridgeSrc.includes('tx.onabort'), 'RedSDKBridge handles IndexedDB tx.onabort');
 assert(containerSrc.includes('setLiveVisionHandler'), 'MiniAppContainerModal binds setLiveVisionHandler');
 assert(containerSrc.includes('<LiveVisionSessionModal'), 'MiniAppContainerModal renders LiveVisionSessionModal');
+assert(containerSrc.includes('bridge.resetSession()'), 'MiniAppContainerModal resets active bridge session on reload');
 
 const forbidden = ['vegaysanchez', 'sgaf', 'vs-gravity', 'hermes'];
 for (const [label, src] of [

@@ -1,5 +1,12 @@
 # Changelog
 
+## [126.5.3] - 2026-12-13
+### Fixed & Hardened
+- **Dynamic `mesh.rpc` Timeout & Listener Lifecycle (`RedAppBundleEngine.ts`, `RedSDKBridge.ts`):** Scaled iframe `mesh.rpc` IPC timeout dynamically (`30–120 s`), raised bridge clamp to `90 s`, cleared request timers on response, deferred `media.audioChunk`/`media.visionTurn`/`media.visionClosed` listener cleanup to `.finally()` after flush, mapped `identity.verifySignature` `publicKey` to `signerPublicKey`, and protected `compileBundleToHtml` against regex metacharacters and `$&`/`$$` replacement sequences.
+- **Audio, IndexedDB Outbox & File Picker Races (`RedSDKBridge.ts`):** Guarded `startAudioCaptureInternal`/`stopAudioCaptureInternal` with `audioSessionGen`, `destroyed`, `stoppingRecorder`, and `pickSupportedAudioMime()` (with `.m4a` support); added `tx.onabort`/`tx.onerror`/`req.onblocked` handling in IndexedDB outbox; cancelled `speechSynthesis` on close/destroy; allowed `stopAudioCapture` even after permission revocation; added `1800 ms` focus grace + `cancel` handler in `pickFileInternal`; and exposed `resetSession()`.
+- **LiveVision & MiniApp Container (`LiveVisionSessionModal.tsx`, `MiniAppContainerModal.tsx`):** Added `abortVoiceRef` / `voiceStartingRef` / `mountedRef` to prevent phantom turns on close or camera flip, synced `<video>` metadata dimensions to overlay `<canvas>`, cleared prompt after submission, stabilized `BackHandlerRegistry` LIFO priority via `liveVisionRef`, revoked reloaded Blob URLs via `blobUrlRef`, and rejected pending payment intents on modal close.
+- **Release Integrity:** Public APK `red-v126.5.3-release.apk` (`SHA-256: B0B2AE1ACA2E8E001B06F1E627B4241F2A938B35AF9333BAB388FB306A99F76B`) verified `42/42` via `check_release_integrity.js --strict` with zero private-edition leakage.
+
 ## [126.5.2] - 2026-12-13
 ### Changed & Verified
 - **Dual Build & SemVer Alignment (`version.ts`, `build.gradle`, Cargo workspace):** Synchronized version `126.5.2` (`versionCode 126502`) across Web, Android, and Rust workspace crates (`cargo update --workspace --offline`).

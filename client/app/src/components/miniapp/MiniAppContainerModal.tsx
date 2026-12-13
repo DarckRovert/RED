@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useTranslation } from '../../lib/i18n/i18nEngine';
 import { RedAppManifest, RedAppBundle, RedPermissionScope, PaymentIntentRequest, PaymentReceipt, LiveVisionSessionConfig, LiveVisionStateUpdate, LiveVisionTurnPayload } from '../../lib/miniapp/RedSDKTypes';
 import { RedSDKBridge, HostContext } from '../../lib/miniapp/RedSDKBridge';
@@ -30,6 +30,7 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
 }) => {
     const { t } = useTranslation();
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
+    const blobUrlRef = useRef<string>('');
     const [blobUrl, setBlobUrl] = useState<string>('');
     const [isMobile, setIsMobile] = useState<boolean>(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
     const [isFullscreen, setIsFullscreen] = useState<boolean>(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
@@ -66,6 +67,10 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
         onClose: () => void;
     } | null>(null);
     const [liveVisionState, setLiveVisionState] = useState<LiveVisionStateUpdate>({ status: 'idle' });
+    const activeCheckoutRef = useRef(activeCheckoutIntent);
+    const liveVisionRef = useRef(liveVisionSession);
+    activeCheckoutRef.current = activeCheckoutIntent;
+    liveVisionRef.current = liveVisionSession;
 
     // Host SDK Bridge instance
     const bridge = useMemo(() => {
@@ -90,11 +95,19 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
     // Build Sandboxed HTML Blob URL on mount
     useEffect(() => {
         const url = RedAppBundleEngine.createBlobUrl(bundle);
+        blobUrlRef.current = url;
         setBlobUrl(url);
         redAppRegistry.touchApp(bundle.manifest.id);
 
         return () => {
-            if (url) URL.revokeObjectURL(url);
+            if (blobUrlRef.current) {
+                RedAppBundleEngine.revokeBlobUrl(blobUrlRef.current);
+                blobUrlRef.current = '';
+            }
+            if (activeCheckoutRef.current) {
+                try { activeCheckoutRef.current.reject(new Error("MiniApp cerrada antes de completar el pago.")); } catch {}
+                activeCheckoutRef.current = null;
+            }
         };
     }, [bundle]);
 
@@ -144,19 +157,26 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
         }
     };
 
+    const handleCloseLiveVision = useCallback(() => {
+        const current = liveVisionRef.current;
+        if (current) {
+            try { current.onClose(); } catch {}
+        }
+        setLiveVisionSession(null);
+    }, []);
+
     // ─── BackHandlerRegistry LIFO & Keyboard Interception ──────────────────────
     useEffect(() => {
         const unregister = BackHandlerRegistry.register(() => {
-            if (activeCheckoutIntent) {
+            if (activeCheckoutRef.current) {
                 TacticalAudioEngine.playTap();
-                activeCheckoutIntent.reject(new Error("Pago cancelado por el operador."));
+                activeCheckoutRef.current.reject(new Error("Pago cancelado por el operador."));
                 setActiveCheckoutIntent(null);
                 return true;
             }
-            if (liveVisionSession) {
+            if (liveVisionRef.current) {
                 TacticalAudioEngine.playTap();
-                liveVisionSession.onClose();
-                setLiveVisionSession(null);
+                handleCloseLiveVision();
                 return true;
             }
             if (showPermissionsModal) {
@@ -175,7 +195,7 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
         });
 
         return unregister;
-    }, [activeCheckoutIntent, liveVisionSession, showPermissionsModal, isFullscreen, isMobile, onClose]);
+    }, [showPermissionsModal, isFullscreen, isMobile, onClose, handleCloseLiveVision]);
 
     // ─── Resilient Copy to Clipboard ──────────────────────────────────────────
     const copyToClipboard = async (text: string, label: string = 'Texto') => {
@@ -205,10 +225,14 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
 
     const handleReload = () => {
         TacticalAudioEngine.playTap();
-        if (blobUrl) {
-            URL.revokeObjectURL(blobUrl);
+        bridge.resetSession();
+        setLiveVisionSession(null);
+        if (blobUrlRef.current) {
+            RedAppBundleEngine.revokeBlobUrl(blobUrlRef.current);
+            blobUrlRef.current = '';
         }
         const newUrl = RedAppBundleEngine.createBlobUrl(bundle);
+        blobUrlRef.current = newUrl;
         setBlobUrl(newUrl);
     };
 
@@ -380,6 +404,10 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                             type="button"
                             onClick={() => {
                                 TacticalAudioEngine.playTap();
+                                if (activeCheckoutRef.current) {
+                                    try { activeCheckoutRef.current.reject(new Error("MiniApp cerrada por el operador.")); } catch {}
+                                    setActiveCheckoutIntent(null);
+                                }
                                 onClose();
                             }}
                             style={{
@@ -484,10 +512,7 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
                         config={liveVisionSession.config}
                         state={liveVisionState}
                         onTurn={liveVisionSession.onTurn}
-                        onClose={() => {
-                            liveVisionSession.onClose();
-                            setLiveVisionSession(null);
-                        }}
+                        onClose={handleCloseLiveVision}
                     />
                 )}
 

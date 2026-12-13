@@ -19,7 +19,7 @@ export class RedAppBundleEngine {
 (function() {
     if (window.RedSDK) return;
 
-    const APP_ID = "${appId}";
+    const APP_ID = ${JSON.stringify(appId)};
     const pendingRequests = new Map();
     const eventListeners = new Map();
 
@@ -31,6 +31,7 @@ export class RedAppBundleEngine {
         if (data.type === 'RED_SDK_RESPONSE') {
             const resolver = pendingRequests.get(data.requestId);
             if (resolver) {
+                if (resolver.timer) clearTimeout(resolver.timer);
                 pendingRequests.delete(data.requestId);
                 if (data.success) {
                     resolver.resolve(data.data);
@@ -39,8 +40,10 @@ export class RedAppBundleEngine {
                 }
             }
         } else if (data.type === 'RED_SDK_EVENT') {
-            const handlers = eventListeners.get(data.eventName) || [];
-            handlers.forEach(fn => fn(data.payload));
+            const handlers = (eventListeners.get(data.eventName) || []).slice();
+            handlers.forEach(function(fn) {
+                try { fn(data.payload); } catch (err) { console.error('[RedSDK] event handler error:', err); }
+            });
         }
     });
 
@@ -48,16 +51,6 @@ export class RedAppBundleEngine {
         return new Promise((resolve, reject) => {
             const randReq = window.crypto && window.crypto.getRandomValues ? Array.from(window.crypto.getRandomValues(new Uint8Array(4))).map(b => b.toString(16).padStart(2, '0')).join('') : Date.now().toString(36);
             const requestId = 'req_' + Date.now() + '_' + randReq;
-            pendingRequests.set(requestId, { resolve, reject });
-
-            window.parent.postMessage({
-                channel: 'RED_SDK',
-                type: 'RED_SDK_REQUEST',
-                requestId: requestId,
-                appId: APP_ID,
-                method: method,
-                params: params || {}
-            }, '*');
 
             const longTimeoutMethods = new Set([
                 'payments.requestPayment',
@@ -67,13 +60,26 @@ export class RedAppBundleEngine {
                 'media.openLiveVisionSession',
                 'ai.prompt',
             ]);
-            const timeoutMs = longTimeoutMethods.has(method) ? 120000 : 30000;
-            setTimeout(() => {
+            let timeoutMs = longTimeoutMethods.has(method) ? 120000 : 30000;
+            if (method === 'mesh.rpc' && params && Number(params.timeoutMs) > 0) {
+                timeoutMs = Math.min(120000, Math.max(30000, Number(params.timeoutMs) + 5000));
+            }
+            const timer = setTimeout(() => {
                 if (pendingRequests.has(requestId)) {
                     pendingRequests.delete(requestId);
                     reject(new Error("Timeout en petición RedSDK: " + method));
                 }
             }, timeoutMs);
+            pendingRequests.set(requestId, { resolve, reject, timer });
+
+            window.parent.postMessage({
+                channel: 'RED_SDK',
+                type: 'RED_SDK_REQUEST',
+                requestId: requestId,
+                appId: APP_ID,
+                method: method,
+                params: params || {}
+            }, '*');
         });
     }
 
@@ -84,7 +90,8 @@ export class RedAppBundleEngine {
         identity: {
             getProfile: () => call('identity.getProfile'),
             signData: (data) => call('identity.signData', { data }),
-            verifySignature: (data, signature, publicKey) => call('identity.verifySignature', { data, signature, publicKey })
+            verifySignature: (data, signature, publicKey, options) =>
+                call('identity.verifySignature', { data, signature, signerPublicKey: publicKey, ...(options || {}) })
         },
 
         mesh: {
@@ -149,7 +156,7 @@ export class RedAppBundleEngine {
             scanBarcode: (options) => call('media.scanBarcode', options),
             startAudioCapture: (options, onChunk) => {
                 const eventName = 'media.audioChunk';
-                if (!eventListeners.has(eventName)) eventListeners.set(eventName, []);
+                eventListeners.set(eventName, []);
                 const wrapped = (evt) => {
                     if (typeof onChunk === 'function') onChunk(evt);
                 };
@@ -166,13 +173,16 @@ export class RedAppBundleEngine {
                 promise.unsubscribe = unsub;
                 return promise;
             },
-            stopAudioCapture: () => call('media.stopAudioCapture', {}),
+            stopAudioCapture: () =>
+                call('media.stopAudioCapture', {}).finally(() => {
+                    eventListeners.delete('media.audioChunk');
+                }),
             pickFile: (options) => call('media.pickFile', options || {}),
             openLiveVisionSession: (options, onTurn, onClose) => {
                 const turnEvt = 'media.visionTurn';
                 const closeEvt = 'media.visionClosed';
-                if (!eventListeners.has(turnEvt)) eventListeners.set(turnEvt, []);
-                if (!eventListeners.has(closeEvt)) eventListeners.set(closeEvt, []);
+                eventListeners.set(turnEvt, []);
+                eventListeners.set(closeEvt, []);
                 const wrappedTurn = (evt) => { if (typeof onTurn === 'function') onTurn(evt); };
                 const wrappedClose = (evt) => {
                     unsub();
@@ -196,7 +206,11 @@ export class RedAppBundleEngine {
                 return promise;
             },
             updateLiveVisionState: (state) => call('media.updateLiveVisionState', state || {}),
-            closeLiveVisionSession: () => call('media.closeLiveVisionSession', {}),
+            closeLiveVisionSession: () =>
+                call('media.closeLiveVisionSession', {}).finally(() => {
+                    eventListeners.delete('media.visionTurn');
+                    eventListeners.delete('media.visionClosed');
+                }),
             speak: (text, lang) => call('media.speak', { text, lang })
         },
 
@@ -227,25 +241,27 @@ export class RedAppBundleEngine {
         const sdkScriptTag = `<script id="red-sdk-injected">\n${this.getClientSDKScript(bundle.manifest.id)}\n</script>`;
 
         // Inline other JS files referenced
+        const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         Object.entries(bundle.files).forEach(([filename, content]) => {
+            const escapedName = escapeRe(filename);
             if (filename.endsWith('.js') && filename !== entryFile) {
                 rawHtml = rawHtml.replace(
-                    new RegExp(`<script[^>]*src=["']\\.?/?${filename}["'][^>]*>\\s*</script>`, 'gi'),
-                    `<script data-inlined="${filename}">\n${content}\n</script>`
+                    new RegExp(`<script[^>]*src=["']\\.?/?${escapedName}["'][^>]*>\\s*</script>`, 'gi'),
+                    () => `<script data-inlined="${filename}">\n${content}\n</script>`
                 );
             } else if (filename.endsWith('.css')) {
                 rawHtml = rawHtml.replace(
-                    new RegExp(`<link[^>]*rel=["']stylesheet["'][^>]*href=["']\\.?/?${filename}["'][^>]*>`, 'gi'),
-                    `<style data-inlined="${filename}">\n${content}\n</style>`
+                    new RegExp(`<link[^>]*rel=["']stylesheet["'][^>]*href=["']\\.?/?${escapedName}["'][^>]*>`, 'gi'),
+                    () => `<style data-inlined="${filename}">\n${content}\n</style>`
                 );
             }
         });
 
         // Inject SDK script right after <head> or at beginning
         if (rawHtml.includes('<head>')) {
-            rawHtml = rawHtml.replace('<head>', `<head>\n${sdkScriptTag}`);
+            rawHtml = rawHtml.replace('<head>', () => `<head>\n${sdkScriptTag}`);
         } else if (rawHtml.includes('<html>')) {
-            rawHtml = rawHtml.replace('<html>', `<html>\n<head>\n${sdkScriptTag}\n</head>`);
+            rawHtml = rawHtml.replace('<html>', () => `<html>\n<head>\n${sdkScriptTag}\n</head>`);
         } else {
             rawHtml = `${sdkScriptTag}\n${rawHtml}`;
         }

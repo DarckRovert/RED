@@ -1,6 +1,6 @@
 [package]
 name = "red_node"
-version = "126.5.2"
+version = "126.5.3"
 edition = "2021"
 authors = ["RED Team"]
 description = "RED network node"
