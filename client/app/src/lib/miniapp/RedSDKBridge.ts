@@ -630,10 +630,15 @@ export class RedSDKBridge {
                                 '<button type="button" id="redsdk-scanner-cancel-btn" style="background:#dc2626;color:#fff;border:none;border-radius:12px;padding:14px 28px;font-weight:700;font-size:16px;cursor:pointer;pointer-events:auto;">✕ Cancelar / Entrada manual</button>';
                             document.body.appendChild(overlay);
                             let cancelled = false;
+                            let resolveCancel!: (v: { hasContent: boolean; content?: string; format?: string }) => void;
+                            const cancelPromise = new Promise<{ hasContent: boolean; content?: string; format?: string }>((res) => {
+                                resolveCancel = res;
+                            });
                             const cancelScan = () => {
                                 if (cancelled) return;
                                 cancelled = true;
-                                BarcodeScanner.stopScan().catch(() => {});
+                                resolveCancel({ hasContent: false });
+                                (BarcodeScanner.stopScan as any)({ resolveScan: true }).catch(() => {});
                                 BarcodeScanner.showBackground().catch(() => {});
                             };
                             const cancelBtn = overlay.querySelector('#redsdk-scanner-cancel-btn') as HTMLButtonElement | null;
@@ -646,7 +651,7 @@ export class RedSDKBridge {
                             });
                             try {
                                 await BarcodeScanner.hideBackground();
-                                const scanRes = await BarcodeScanner.startScan();
+                                const scanRes = await Promise.race([BarcodeScanner.startScan(), cancelPromise]);
                                 if (!cancelled && scanRes?.hasContent && scanRes.content) {
                                     return {
                                         supported: true,
@@ -660,7 +665,7 @@ export class RedSDKBridge {
                                 unregisterBack();
                                 overlay.remove();
                                 try { await BarcodeScanner.showBackground(); } catch {}
-                                try { await BarcodeScanner.stopScan(); } catch {}
+                                try { await (BarcodeScanner.stopScan as any)({ resolveScan: true }); } catch {}
                                 document.documentElement.classList.remove('scanner-active');
                                 document.body.classList.remove('scanner-active');
                             }

@@ -1,5 +1,9 @@
 # Changelog
 
+## [126.4.2] - 2026-12-13
+### Fixed
+- **RedSDK `media.scanBarcode` (`RedSDKBridge.ts`):** Added translucent viewfinder overlay with explicit `Cancelar / Entrada manual` button, `BackHandlerRegistry` LIFO interceptor for Android Back, and `BarcodeScanner.stopScan({ resolveScan: true })` + `Promise.race` so cancelling native scan immediately resolves `startScan()` and restores the WebView (`scanner-active` cleanup).
+
 ## [126.4.0] - 2026-12-12
 ### Added
 - **Blind Relay & Offline Mailbox (`node/src/blind_relay.rs`, `blindRelayTransport.ts`, `mqttRelayTransport.ts`):** Durable `offline_mailbox` storage in Rust node (`red-node.exe`), Ed25519 beacons verified with `SHA-256(pub) == did`, and persistent `beaconDids` tracking across MQTT relay fallback.
