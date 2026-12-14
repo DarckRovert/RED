@@ -62,7 +62,7 @@ export class RedAppBundleEngine {
             ]);
             let timeoutMs = longTimeoutMethods.has(method) ? 120000 : 30000;
             if (method === 'mesh.rpc' && params && Number(params.timeoutMs) > 0) {
-                timeoutMs = Math.min(120000, Math.max(30000, Number(params.timeoutMs) + 5000));
+                timeoutMs = Math.min(155000, Math.max(30000, Number(params.timeoutMs) + 5000));
             }
             const timer = setTimeout(() => {
                 if (pendingRequests.has(requestId)) {

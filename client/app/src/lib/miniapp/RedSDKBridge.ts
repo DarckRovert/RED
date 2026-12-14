@@ -365,7 +365,7 @@ export class RedSDKBridge {
                 const targetDid = String(params?.targetDID || '').trim();
                 const topic = String(params?.topic || 'rpc').trim();
                 if (!targetDid) throw new Error("targetDID es requerido para mesh.rpc.");
-                const timeoutMs = Math.max(1000, Math.min(90000, Number(params?.timeoutMs || 12000)));
+                const timeoutMs = Math.max(1000, Math.min(150000, Number(params?.timeoutMs || 12000)));
                 const reqId = `rpc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
                 const envelope = {

@@ -1,6 +1,6 @@
 [package]
 name = "red_mobile"
-version = "126.5.4"
+version = "126.5.5"
 edition = "2021"
 publish = false
 

@@ -357,6 +357,9 @@ export function registerAerSpikeBroadcaster(fn: AerBroadcasterFn): void {
 }
 
 export async function emitAerSpike(domain: AerDomainCode, neuronId: number, value: number): Promise<boolean> {
+  if (!_aerBroadcaster) {
+    try { await import('./meshRouter'); } catch {}
+  }
   if (!_aerBroadcaster) return false;
   return _aerBroadcaster(domain, neuronId, value);
 }

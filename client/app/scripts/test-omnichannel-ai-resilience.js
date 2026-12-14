@@ -70,7 +70,7 @@ const totalTests = 9;
     const content = fs.readFileSync(filePath, 'utf8');
 
     assert.ok(content.includes("import { queryAICopilot } from '../../api/ai';"), 'RedSDKBridge debe importar queryAICopilot');
-    assert.ok(content.includes('await queryAICopilot(query, this.manifest.name)'), 'RedSDKBridge debe resolver ai.prompt con queryAICopilot');
+    assert.ok(content.includes('await queryAICopilot(query, this.manifest.name'), 'RedSDKBridge debe resolver ai.prompt con queryAICopilot');
     console.log('✓ Test 6 PASÓ: RedSDKBridge.ts atiende MiniApps con queryAICopilot y aceleración nativa.');
     passedTests++;
 }
@@ -104,7 +104,7 @@ const totalTests = 9;
     const content = fs.readFileSync(filePath, 'utf8');
 
     assert.ok(content.includes("import { queryAICopilot } from '../../api/ai';"), 'hiveMindEngine debe importar queryAICopilot');
-    assert.ok(content.includes('await queryAICopilot(req.prompt)'), 'hiveMindEngine debe responder inferencias remotas con queryAICopilot');
+    assert.ok(content.includes('await queryAICopilot(req.prompt'), 'hiveMindEngine debe responder inferencias remotas con queryAICopilot');
     console.log('✓ Test 9 PASÓ: hiveMindEngine.ts canaliza inferencia distribuida por queryAICopilot.');
     passedTests++;
 }

@@ -309,9 +309,24 @@ export function registerApiHost(host: ApiHostBridge): void {
     _apiHost = host;
 }
 
+const _lazyApiHost: ApiHostBridge = {
+    async getIdentity() {
+        if (!_apiHost) await import('./client').catch(() => {});
+        if (!_apiHost) throw new Error('RedAPI host no inicializado todavía');
+        return _apiHost.getIdentity();
+    },
+    async getPeers() {
+        if (!_apiHost) await import('./client').catch(() => {});
+        if (!_apiHost) return [];
+        return _apiHost.getPeers();
+    },
+    async getSystemHealthAudit() {
+        if (!_apiHost) await import('./client').catch(() => {});
+        if (!_apiHost) throw new Error('RedAPI host no inicializado todavía');
+        return _apiHost.getSystemHealthAudit();
+    },
+};
+
 export function getApiHost(): ApiHostBridge {
-    if (!_apiHost) {
-        throw new Error('RedAPI host no inicializado todavía');
-    }
-    return _apiHost;
+    return _apiHost || _lazyApiHost;
 }

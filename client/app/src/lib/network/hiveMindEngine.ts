@@ -24,6 +24,7 @@ class HiveMindEngineClass {
     private knownNodeCapabilities: Map<string, NodeCapacityAdvertisement> = new Map();
     private activeStreamListeners: Map<string, (chunk: HiveInferenceStreamChunk) => void> = new Map();
     private activeRequestResolvers: Map<string, (resp: HiveInferenceResponse) => void> = new Map();
+    private activeLocalInferenceJobs: number = 0;
     private broadcastIntervalId: any = null;
     private trustedHiveDids: Set<string> = new Set();
     private strictTrustMode: boolean = false;
@@ -118,8 +119,7 @@ class HiveMindEngineClass {
         }
         if (!myId) myId = 'local_node';
 
-        const activeJobs = this.activeRequestResolvers.size + this.activeStreamListeners.size;
-        const cpuUsagePercent = Math.min(100, activeJobs * 20);
+        const cpuUsagePercent = Math.min(100, this.activeLocalInferenceJobs * 35 + this.activeRequestResolvers.size * 5);
         const isConsumerOnly = availableRamMb < 4096 || (!batt.isCharging && batt.level < 30);
 
         const ad: NodeCapacityAdvertisement = {
@@ -177,6 +177,7 @@ class HiveMindEngineClass {
                     }
                 } else if (data.type === 'HIVE_INFERENCE_RESP') {
                     const resp: HiveInferenceResponse = data.payload;
+                    this.activeStreamListeners.delete(resp.requestId);
                     const resolver = this.activeRequestResolvers.get(resp.requestId);
                     if (resolver) {
                         resolver(resp);
@@ -205,6 +206,7 @@ class HiveMindEngineClass {
         if (ttl <= 0 || visited.includes(myId)) {
             return;
         }
+        this.activeLocalInferenceJobs += 1;
         try {
             const copilotRes = await queryAICopilot(req.prompt, undefined, { allowHiveDelegation: false });
             const execTime = Math.round(performance.now() - start);
@@ -264,6 +266,8 @@ class HiveMindEngineClass {
             }));
 
             await meshRouter.send(senderId, encodedErr);
+        } finally {
+            this.activeLocalInferenceJobs = Math.max(0, this.activeLocalInferenceJobs - 1);
         }
     }
 
@@ -298,8 +302,11 @@ class HiveMindEngineClass {
             const battScoreA = (batA / 100) * (batA < 20 ? 0.2 : 1.0) * (a.isCharging ? 1.2 : 1.0);
             const battScoreB = (batB / 100) * (batB < 20 ? 0.2 : 1.0) * (b.isCharging ? 1.2 : 1.0);
 
-            const totalScoreA = roleBonusA + (ramScoreA * 0.5) + (battScoreA * 0.5);
-            const totalScoreB = roleBonusB + (ramScoreB * 0.5) + (battScoreB * 0.5);
+            const cpuScoreA = 1 - Math.min(100, Math.max(0, Number(a.cpuUsagePercent) || 0)) / 100;
+            const cpuScoreB = 1 - Math.min(100, Math.max(0, Number(b.cpuUsagePercent) || 0)) / 100;
+
+            const totalScoreA = roleBonusA + (ramScoreA * 0.4) + (battScoreA * 0.4) + (cpuScoreA * 0.2);
+            const totalScoreB = roleBonusB + (ramScoreB * 0.4) + (battScoreB * 0.4) + (cpuScoreB * 0.2);
 
             return totalScoreB - totalScoreA;
         });

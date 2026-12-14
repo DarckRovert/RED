@@ -1,6 +1,6 @@
 {
   "name": "red-app",
-  "version": "126.5.4",
+  "version": "126.5.5",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "scripts": {
@@ -9,9 +9,9 @@
     "build": "next build",
     "build:mobile": "node -e \"const cp=require('child_process'); cp.execSync('node scripts/prepare_edition.js --edition=public', {stdio:'inherit'}); process.env.GITHUB_PAGES=''; process.env.NEXT_PUBLIC_BASE_PATH=''; process.env.NEXT_PUBLIC_RED_EDITION='public'; cp.execSync('next build', {stdio: 'inherit', env: {...process.env, GITHUB_PAGES: '', NEXT_PUBLIC_BASE_PATH: '', NEXT_PUBLIC_RED_EDITION: 'public'}});\"",
     "build:mobile:vs": "node -e \"const cp=require('child_process'); cp.execSync('node scripts/prepare_edition.js --edition=vs', {stdio:'inherit'}); process.env.GITHUB_PAGES=''; process.env.NEXT_PUBLIC_BASE_PATH=''; process.env.NEXT_PUBLIC_RED_EDITION='vs'; cp.execSync('next build', {stdio: 'inherit', env: {...process.env, GITHUB_PAGES: '', NEXT_PUBLIC_BASE_PATH: '', NEXT_PUBLIC_RED_EDITION: 'vs'}});\"",
-    "build:aab": "node -e \"const cp=require('child_process'), p=process.platform==='win32'?'gradlew.bat':'./gradlew'; cp.execSync(p + ' bundleStandardRelease', {cwd: 'android', stdio: 'inherit'});\"",
-    "build:apk": "node -e \"const cp=require('child_process'), p=process.platform==='win32'?'gradlew.bat':'./gradlew'; cp.execSync(p + ' assembleStandardRelease', {cwd: 'android', stdio: 'inherit'});\"",
-    "build:apk:vs": "node -e \"const cp=require('child_process'), p=process.platform==='win32'?'gradlew.bat':'./gradlew'; cp.execSync(p + ' assembleVsRelease', {cwd: 'android', stdio: 'inherit'});\"",
+    "build:aab": "node -e \"const cp=require('child_process'), p=process.platform==='win32'?'.\\\\gradlew.bat':'./gradlew'; cp.execSync(p + ' bundleStandardRelease', {cwd: 'android', stdio: 'inherit'});\"",
+    "build:apk": "node -e \"const cp=require('child_process'), p=process.platform==='win32'?'.\\\\gradlew.bat':'./gradlew'; cp.execSync(p + ' assembleStandardRelease', {cwd: 'android', stdio: 'inherit'});\"",
+    "build:apk:vs": "node -e \"const cp=require('child_process'), p=process.platform==='win32'?'.\\\\gradlew.bat':'./gradlew'; cp.execSync(p + ' assembleVsRelease', {cwd: 'android', stdio: 'inherit'});\"",
     "build:gh": "node -e \"const cp=require('child_process'); cp.execSync('node scripts/prepare_edition.js --edition=public', {stdio:'inherit'}); process.env.GITHUB_PAGES='true'; process.env.NEXT_PUBLIC_BASE_PATH='/RED'; process.env.NEXT_PUBLIC_RED_EDITION='public'; cp.execSync('next build', {stdio: 'inherit', env: {...process.env, GITHUB_PAGES: 'true', NEXT_PUBLIC_BASE_PATH: '/RED', NEXT_PUBLIC_RED_EDITION: 'public'}});\"",
     "deploy:gh": "node -e \"const cp=require('child_process'); cp.execSync('node scripts/prepare_edition.js --edition=public', {stdio:'inherit'}); process.env.GITHUB_PAGES='true'; process.env.NEXT_PUBLIC_BASE_PATH='/RED'; process.env.NEXT_PUBLIC_RED_EDITION='public'; cp.execSync('next build', {stdio: 'inherit', env: {...process.env, GITHUB_PAGES: 'true', NEXT_PUBLIC_BASE_PATH: '/RED', NEXT_PUBLIC_RED_EDITION: 'public'}}); const fs=require('fs'); fs.copyFileSync('out/index.html', 'out/404.html'); fs.writeFileSync('out/.nojekyll', ''); cp.execSync('npx -y gh-pages -d out -b gh-pages', {stdio: 'inherit'});\"",
     "start": "next start",
