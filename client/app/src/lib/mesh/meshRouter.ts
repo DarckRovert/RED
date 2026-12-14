@@ -42,6 +42,7 @@ import {
   AerSpikeEvent,
   encodeAerSpikeFrame,
   decodeAerSpikeFrame,
+  registerAerSpikeBroadcaster,
 } from './meshProtocol';
 
 import { RedAPI } from '../api';
@@ -3097,3 +3098,4 @@ class MeshRouter {
 
 /** Singleton mesh router instance */
 export const meshRouter = new MeshRouter();
+registerAerSpikeBroadcaster((domain, neuronId, value) => meshRouter.broadcastAerSpike(domain, neuronId, value));

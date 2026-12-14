@@ -192,7 +192,7 @@ export async function queryAICopilot(
     return {
         answer: res.answer,
         topic_category: res.topicCategory,
-        source: res.modelInfo || '🛡️ RAG Offline Determinista',
+        source: res.modelInfo || '📋 Reglas Locales Offline (Sin LLM)',
         execution_time_ms: res.executionTimeMs,
         thoughtChain: res.thoughtChain,
         thought_chain: res.thoughtChain,

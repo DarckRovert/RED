@@ -19,8 +19,7 @@
  *    para devolver a la red al atractor crítico sigma = 1.0 sin requerir un orquestador centralizado.
  */
 
-import { meshRouter } from '../mesh/meshRouter';
-import { AerDomainCode } from '../mesh/meshProtocol';
+import { AerDomainCode, emitAerSpike } from '../mesh/meshProtocol';
 
 export type CriticalityPhaseState = 'SUB_CRITICAL' | 'CRITICAL' | 'SUPER_CRITICAL';
 
@@ -310,7 +309,7 @@ export class SwarmCriticalityEngine {
     this.lastAerAlertTime = now;
 
     try {
-      meshRouter.broadcastAerSpike(
+      emitAerSpike(
         AerDomainCode.PHEROMONE_ALARM,
         0xEE, // Código de alarma de tormenta super-crítica
         Math.min(255, Math.round(sigma * 100))

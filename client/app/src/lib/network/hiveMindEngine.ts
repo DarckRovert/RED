@@ -18,7 +18,6 @@ import {
 } from './hiveMindProtocol';
 import { meshRouter } from '../mesh/meshRouter';
 import { ModelManager } from '../ai/modelManager';
-import { LocalAIEngine } from '../ai/localAiEngine';
 import { queryAICopilot } from '../../api/ai';
 
 class HiveMindEngineClass {
@@ -119,7 +118,8 @@ class HiveMindEngineClass {
         }
         if (!myId) myId = 'local_node';
 
-        const cpuUsagePercent = Math.min(100, Math.round(10 + (this.activeRequestResolvers.size * 25) + (this.activeStreamListeners.size * 15)));
+        const activeJobs = this.activeRequestResolvers.size + this.activeStreamListeners.size;
+        const cpuUsagePercent = Math.min(100, activeJobs * 20);
         const isConsumerOnly = availableRamMb < 4096 || (!batt.isCharging && batt.level < 30);
 
         const ad: NodeCapacityAdvertisement = {
@@ -209,18 +209,20 @@ class HiveMindEngineClass {
             const copilotRes = await queryAICopilot(req.prompt, undefined, { allowHiveDelegation: false });
             const execTime = Math.round(performance.now() - start);
 
-            // Si el solicitante pidió streaming, emitir tokens progresivamente por la malla
-            if (req.stream) {
-                const words = copilotRes.answer.split(' ');
-                for (let i = 0; i < words.length; i++) {
-                    const token = (i === 0 ? '' : ' ') + words[i];
-                    const isFinal = i === words.length - 1;
+            // Si el solicitante pidió streaming, enviar bloques MTU seguros (<= 240 chars) sin retardos simulados
+            if (req.stream && copilotRes.answer) {
+                const fullText = copilotRes.answer;
+                const chunkLen = 240;
+                const totalChunks = Math.max(1, Math.ceil(fullText.length / chunkLen));
+                for (let i = 0; i < totalChunks; i++) {
+                    const token = fullText.slice(i * chunkLen, (i + 1) * chunkLen);
+                    const isFinal = i === totalChunks - 1;
                     const streamPayload: HiveInferenceStreamChunk = {
                         requestId: req.requestId,
                         chunkIndex: i,
                         token,
                         isFinal,
-                        totalTokensGenerated: words.length,
+                        totalTokensGenerated: totalChunks,
                         executionTimeMs: Math.round(performance.now() - start)
                     };
                     const encChunk = new TextEncoder().encode(JSON.stringify({
@@ -228,9 +230,6 @@ class HiveMindEngineClass {
                         payload: streamPayload
                     }));
                     await meshRouter.send(senderId, encChunk);
-                    if (i < words.length - 1) {
-                        await new Promise(r => setTimeout(r, 20));
-                    }
                 }
             }
 
@@ -362,7 +361,7 @@ class HiveMindEngineClass {
                     executionTimeMs: Math.round(performance.now() - start),
                     tokensPerSecond: 0
                 });
-            }, 15_000);
+            }, 35_000);
 
             this.activeRequestResolvers.set(requestId, (resp) => {
                 clearTimeout(timeout);

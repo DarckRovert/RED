@@ -1,8 +1,7 @@
 // RED P2P Wallet, Vouchers, Stego & Social Feed API
 
 import { P2PVoucher, StegoCapsule, StegoCapsuleRecord, SocialPost, SystemHealthResponse } from './types';
-import { fetchWithFallback, getStored, setStored, hashStringSha256, STORAGE_KEYS } from './core';
-import { RedAPI } from './client';
+import { fetchWithFallback, getStored, setStored, hashStringSha256, STORAGE_KEYS, getApiHost } from './core';
 
 export async function getP2PWallet(): Promise<any> {
     const res = await fetchWithFallback('/api/p2p/wallet', undefined, () => {
@@ -212,7 +211,7 @@ export async function redeemP2PVoucher(idOrPayload: any): Promise<any> {
                     const { voucherVault } = await import('../lib/blockchain/VoucherVaultEngine');
                     const parsedV = voucherVault.parseVoucherFromQrString(rawId);
                     if (parsedV) {
-                        const identity = await RedAPI.getIdentity().catch(() => null);
+                        const identity = await getApiHost().getIdentity().catch(() => null);
                         await voucherVault.redeemVoucher(parsedV, identity?.identity_hash || 'did:red:local');
                     }
                 } catch {}
@@ -365,7 +364,7 @@ export async function createSocialPost(req: any): Promise<SocialPost> {
         body: JSON.stringify(req)
     }, async () => {
         const posts = getStored<SocialPost[]>(STORAGE_KEYS.SOCIAL_POSTS, []);
-        const identity = await RedAPI.getIdentity().catch(() => null);
+        const identity = await getApiHost().getIdentity().catch(() => null);
         const randPost = typeof crypto !== 'undefined' && crypto.getRandomValues
             ? Array.from(crypto.getRandomValues(new Uint8Array(4))).map(b => b.toString(16).padStart(2, '0')).join('')
             : Date.now().toString(36);
@@ -404,7 +403,7 @@ export async function reactToPost(req: any): Promise<any> {
     }, async () => {
         const posts = getStored<SocialPost[]>(STORAGE_KEYS.SOCIAL_POSTS, []);
         const target = posts.find(p => p.id === req.post_id);
-        const identity = await RedAPI.getIdentity().catch(() => null);
+        const identity = await getApiHost().getIdentity().catch(() => null);
         const myHash = identity?.identity_hash || 'did:red:local';
         if (target) {
             if (!target.reactions) target.reactions = {};
@@ -488,7 +487,7 @@ export async function deleteSocialPost(id: string): Promise<any> {
 
 
 export async function getSystemHealthAudit(): Promise<SystemHealthResponse> {
-    return RedAPI.getSystemHealthAudit();
+    return getApiHost().getSystemHealthAudit();
 }
 
 // --- Native & Browser Physical Sensor Bridge ---

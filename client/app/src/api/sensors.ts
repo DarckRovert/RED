@@ -1,8 +1,7 @@
 // RED Hardware, Sensors, Weather, Battery & RF Spectrum API
 
 import { WeatherReport, ProximityNode, EphemeralConfig, EcoMeshStatus, ProximityFilterConfig, ProximityDigest, RustLogEntry, BlackoutStatusResponse, RfMetricsResponse, NativeBarometerResult } from './types';
-import { fetchWithFallback, getStored, setStored, hashStringSha256, sha256Hex, STORAGE_KEYS } from './core';
-import { RedAPI } from './client';
+import { fetchWithFallback, getStored, setStored, hashStringSha256, sha256Hex, STORAGE_KEYS, getApiHost } from './core';
 
 export async function postWeatherReport(payload: {
     sender_name: string;
@@ -18,7 +17,7 @@ export async function postWeatherReport(payload: {
         body: JSON.stringify(payload),
     }, async () => {
         const now = Date.now();
-        const identity = await RedAPI.getIdentity().catch(() => null);
+        const identity = await getApiHost().getIdentity().catch(() => null);
         const sender_did = identity ? `did:red:${identity.identity_hash.slice(0, 12)}` : 'did:red:local_node';
 
         const wxHash = await sha256Hex(`wx_${now}_${payload.pressure_hpa}`);
@@ -73,7 +72,7 @@ export async function getWeatherReports(): Promise<WeatherReport[]> {
 /** Obtener nodos por proximidad zero-touch (<5m) desde peers P2P conectados reales */
 export async function getProximityNodes(): Promise<ProximityNode[]> {
     const res = await fetchWithFallback<any>('/api/discovery/proximity', undefined, async () => {
-        const peers = await RedAPI.getPeers().catch(() => []);
+        const peers = await getApiHost().getPeers().catch(() => []);
         let storeContacts: any[] = [];
         if (typeof window !== 'undefined') {
             try {

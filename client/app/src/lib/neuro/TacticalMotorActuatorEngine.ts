@@ -67,6 +67,11 @@ export class TacticalMotorActuatorEngine {
   private cpgUnsub: (() => void) | null = null;
   private locomotionSpeed = 0.5; // [0.0 .. 1.0] velocidad base de avance para relé robótico
   private listeners: Set<(telemetry: TacticalMotorActuatorTelemetry) => void> = new Set();
+  private dualCompassSteeringProvider: (() => number) | null = null;
+
+  public setDualCompassSteeringProvider(provider: () => number): void {
+    this.dualCompassSteeringProvider = provider;
+  }
 
   private constructor() {}
 
@@ -92,8 +97,11 @@ export class TacticalMotorActuatorEngine {
       let error = 0;
       if (this.guidanceTarget === 'DUAL_COMPASS') {
         try {
-          const { bioCompassDualFusion } = require('./BioCompassDualFusionEngine');
-          error = bioCompassDualFusion.getFusedSteeringSolution().fusedSteeringErrorDeg;
+          if (this.dualCompassSteeringProvider) {
+            error = this.dualCompassSteeringProvider();
+          } else {
+            error = fbTelem.goalVector.hasTarget ? fbTelem.goalVector.steeringErrorDeg : this.computeHomeSteeringError(fbTelem);
+          }
         } catch {
           error = fbTelem.goalVector.hasTarget ? fbTelem.goalVector.steeringErrorDeg : this.computeHomeSteeringError(fbTelem);
         }
@@ -147,8 +155,11 @@ export class TacticalMotorActuatorEngine {
     let error = 0;
     if (this.guidanceTarget === 'DUAL_COMPASS') {
       try {
-        const { bioCompassDualFusion } = require('./BioCompassDualFusionEngine');
-        error = bioCompassDualFusion.getFusedSteeringSolution().fusedSteeringErrorDeg;
+        if (this.dualCompassSteeringProvider) {
+          error = this.dualCompassSteeringProvider();
+        } else {
+          error = fbTelem.goalVector.hasTarget ? fbTelem.goalVector.steeringErrorDeg : this.computeHomeSteeringError(fbTelem);
+        }
       } catch {
         error = fbTelem.goalVector.hasTarget ? fbTelem.goalVector.steeringErrorDeg : this.computeHomeSteeringError(fbTelem);
       }

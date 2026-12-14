@@ -348,3 +348,15 @@ export function hexToBytes(hex: string): Uint8Array {
   }
   return result;
 }
+
+type AerBroadcasterFn = (domain: AerDomainCode, neuronId: number, value: number) => Promise<boolean>;
+let _aerBroadcaster: AerBroadcasterFn | null = null;
+
+export function registerAerSpikeBroadcaster(fn: AerBroadcasterFn): void {
+  _aerBroadcaster = fn;
+}
+
+export async function emitAerSpike(domain: AerDomainCode, neuronId: number, value: number): Promise<boolean> {
+  if (!_aerBroadcaster) return false;
+  return _aerBroadcaster(domain, neuronId, value);
+}

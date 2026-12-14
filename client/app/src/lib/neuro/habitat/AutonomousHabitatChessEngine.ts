@@ -18,7 +18,7 @@
  * - Serialización compacta P2P (< 24 bytes) para sincronización en malla LoRa/BLE.
  */
 
-import { OrganismSpecies, OrganismMood, CognitiveThoughtEntry } from './BiocyberneticHabitatEngine';
+import { OrganismSpecies, OrganismMood, CognitiveThoughtEntry } from './habitatTypes';
 import { autonomousLifelongLearning } from './AutonomousLifelongLearningEngine';
 
 export type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k' | 'P' | 'N' | 'B' | 'R' | 'Q' | 'K' | null;

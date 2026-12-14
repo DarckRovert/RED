@@ -37,6 +37,7 @@ import {
   EvolutionChronicleEntry,
   PopulationGeneticsTelemetry,
 } from './OrganismGenome';
+export * from './habitatTypes';
 export * from './OrganismGenome';
 import {
   BiocyberneticMetropolisEngine,
@@ -63,19 +64,7 @@ export function shortestAngleDiff(target: number, current: number): number {
   return Math.atan2(Math.sin(target - current), Math.cos(target - current));
 }
 
-export type OrganismSpecies = 'DROSOPHILA' | 'C_ELEGANS' | 'ANT' | 'HUMAN_NEOCORTEX' | 'GRAVITY_SENTINEL';
-
-export type OrganismMood =
-  | 'HUNGRY'
-  | 'CURIOUS'
-  | 'VIGILANT'
-  | 'ENERGETIC'
-  | 'PLAYFUL'
-  | 'ZEN'
-  | 'COMPETITIVE'
-  | 'SERENITY'
-  | 'TRANSCENDENCE'
-  | 'DREAMING';
+import { OrganismSpecies, OrganismMood, CognitiveThoughtEntry } from './habitatTypes';
 
 export interface SugarRaceState {
   isActive: boolean;
@@ -85,15 +74,6 @@ export interface SugarRaceState {
   winnerSpecies: OrganismSpecies | null;
   winnerName: string | null;
   announcement: string;
-}
-
-export interface CognitiveThoughtEntry {
-  id: string;
-  species: OrganismSpecies;
-  name: string;
-  thought: string;
-  mood: OrganismMood;
-  timestamp: number;
 }
 
 export interface HabitatOrganism {

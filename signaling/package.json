@@ -1,6 +1,6 @@
 {
   "name": "red-signaling",
-  "version": "126.5.3",
+  "version": "126.5.4",
   "description": "RED WebRTC Signaling Server — routes SDP and ICE without seeing message content",
   "main": "server.js",
   "scripts": {

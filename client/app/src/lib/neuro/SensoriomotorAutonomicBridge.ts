@@ -33,8 +33,7 @@ import { giantFiberReflex } from './GiantFiberReflexEngine';
 import { opticLobe } from './OpticLobeEngine';
 import { InsularTcccInteroceptionEngine, TcccCasualtyCard } from './human/InsularTcccInteroceptionEngine';
 
-import { meshRouter } from '../mesh/meshRouter';
-import { AerDomainCode, AerSpikeEvent } from '../mesh/meshProtocol';
+import { AerDomainCode, AerSpikeEvent, emitAerSpike } from '../mesh/meshProtocol';
 import { synapticMeshRouter } from './SynapticMeshRouterEngine';
 
 export interface AutonomicBridgeTelemetry {
@@ -298,7 +297,7 @@ export class SensoriomotorAutonomicBridge {
     this.totalSpikesEmitted++;
 
     try {
-      const ok = await meshRouter.broadcastAerSpike(domain, neuronId, value);
+      const ok = await emitAerSpike(domain, neuronId, value);
       this.notifyListeners();
       return ok;
     } catch {

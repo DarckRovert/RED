@@ -75,7 +75,11 @@ export class BioCompassDualFusionEngine {
   private unsubs: Array<() => void> = [];
   private listeners: Set<(telemetry: BioCompassDualTelemetry) => void> = new Set();
 
-  private constructor() {}
+  private constructor() {
+    tacticalMotorActuator.setDualCompassSteeringProvider(
+      () => this.getFusedSteeringSolution().fusedSteeringErrorDeg
+    );
+  }
 
   public static getInstance(): BioCompassDualFusionEngine {
     if (!BioCompassDualFusionEngine.instance) {

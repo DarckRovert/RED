@@ -1,6 +1,5 @@
 import { AmberAlert, AmberAlertCreate, AmberSighting, SosBeacon, TriageReport, TriageReportRecord, EmergencyBeaconRecord } from './types';
-import { fetchWithFallback, getStored, setStored, hashStringSha256, sha256Hex, stripExifCanvas, STORAGE_KEYS } from './core';
-import { RedAPI } from './client';
+import { fetchWithFallback, getStored, setStored, hashStringSha256, sha256Hex, stripExifCanvas, STORAGE_KEYS, getApiHost } from './core';
 
 export async function getAmberAlerts(includeResolved = false): Promise<AmberAlert[]> {
     const url = includeResolved ? '/api/amber/alerts?all=true' : '/api/amber/alerts';
@@ -37,7 +36,7 @@ export async function createAmberAlert(payload: AmberAlertCreate): Promise<{ ok:
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
     }, async () => {
-        const identity = await RedAPI.getIdentity();
+        const identity = await getApiHost().getIdentity();
         if (!identity || !identity.identity_hash) {
             throw new Error('Identidad de nodo requerida para emitir alerta AMBER');
         }
@@ -218,7 +217,7 @@ export async function emitSos(payload: {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
     }, async () => {
-        const identity = await RedAPI.getIdentity();
+        const identity = await getApiHost().getIdentity();
         if (!identity || !identity.identity_hash) {
             throw new Error('Identidad de nodo no inicializada para emitir baliza SOS');
         }

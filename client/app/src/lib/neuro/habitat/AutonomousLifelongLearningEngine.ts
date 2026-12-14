@@ -13,7 +13,7 @@
  * 6. Persistencia Atómica Perenne en Almacenamiento Local (IndexedDB / LocalStorage).
  */
 
-import { OrganismSpecies } from './BiocyberneticHabitatEngine';
+import { OrganismSpecies } from './habitatTypes';
 
 export interface EpisodicMemoryTransition {
   stateId: string;

@@ -1405,11 +1405,22 @@ class LocalAIEngineClass {
                     myAlias = st.identity?.alias || st.identity?.name || 'Operador';
                 } catch {}
             }
+            let bearerSummary = 'Sin telemetría de portador cargada';
+            try {
+                const [{ dynamicBearerGovernor }, { frequencyHopping }] = await Promise.all([
+                    import('../mesh/DynamicBearerGovernor'),
+                    import('../mesh/FrequencyHoppingEngine'),
+                ]);
+                const bt = dynamicBearerGovernor.getTelemetry();
+                const hop = frequencyHopping.getCurrentChannel();
+                const loraTxt = hop.hasHardwareTransceiver ? `LoRa conectado (${hop.rfBandLabel})` : 'Sin transceptor LoRa externo';
+                bearerSummary = `${bt.primaryBearer} · ${loraTxt}`;
+            } catch {}
             return `📡 **Estado de la Malla Táctica RED**\n\n` +
                    `• **Operador Local:** ${myAlias}\n` +
                    `• **Nodos en Rango de Enlace:** ${peerCount} nodo(s) activo(s)\n` +
                    `• **Contactos en Libreta Criptográfica:** ${contactsCount} par(es)\n` +
-                   `• **Canales Mesh Sintonizados:** Canal Público 915 MHz / BLE Broadcast activo\n\n` +
+                   `• **Portador & Radio Real:** ${bearerSummary}\n\n` +
                    `Puedes abrir el **Radar de Proximidad** o el **Mapa de Nodos** para visualizar la topología geoespacial y vector de señal RSSI de cada par.`;
         }
 

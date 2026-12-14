@@ -294,3 +294,24 @@ export async function stripExifFromBase64Image(base64Image: string): Promise<{ c
 }
 
 export const stripExifCanvas = stripExifFromBase64Image;
+
+import type { IdentityResponse, PeerItem, SystemHealthResponse } from './types';
+
+export interface ApiHostBridge {
+    getIdentity: () => Promise<IdentityResponse>;
+    getPeers: () => Promise<PeerItem[]>;
+    getSystemHealthAudit: () => Promise<SystemHealthResponse>;
+}
+
+let _apiHost: ApiHostBridge | null = null;
+
+export function registerApiHost(host: ApiHostBridge): void {
+    _apiHost = host;
+}
+
+export function getApiHost(): ApiHostBridge {
+    if (!_apiHost) {
+        throw new Error('RedAPI host no inicializado todavía');
+    }
+    return _apiHost;
+}

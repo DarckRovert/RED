@@ -56,7 +56,9 @@ export interface HiveInferenceResponse {
     tokensPerSecond: number;
 }
 
-/** Layer Shard definition for Pipeline Parallelism (Phase 3) */
+/**
+ * @deprecated Interfaz reservada para futuro paralelismo por capas; sin uso activo en runtime actual.
+ */
 export interface TensorShardPacket {
     requestId: string;
     sourceLayerStart: number;

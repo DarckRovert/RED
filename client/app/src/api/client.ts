@@ -4,7 +4,7 @@ import {
     IdentityResponse, StatusResponse, ConversationItem, ContactItem,
     GroupItem, GroupMemberItem, MessageItem, DmsConfig, BlockItem, ValidatorItem, ConsensusStatus, ProximityNode, UserProfileResponse, SSEEventData
 } from './types';
-import { fetchWithFallback, getStored, setStored, hashStringSha256, sha256Hex, STORAGE_KEYS, getSessionToken, invalidateSessionTokenCache } from './core';
+import { fetchWithFallback, getStored, setStored, hashStringSha256, sha256Hex, STORAGE_KEYS, getSessionToken, invalidateSessionTokenCache, registerApiHost } from './core';
 import { PeerItem, RustLogEntry, SystemHealthResponse, RfMetricsResponse, StegoCapsuleRecord, EmergencyBeaconRecord, TriageReportRecord } from './types';
 import { getP2PWallet, createP2PVoucher, redeemP2PVoucher } from './economy';
 import { getRfMetrics, triggerChannelHop, setRfFecMode, getProximityNodes } from './sensors';
@@ -2094,3 +2094,8 @@ export class RedAPIClient {
 }
 
 export const RedAPI = new RedAPIClient();
+registerApiHost({
+    getIdentity: () => RedAPI.getIdentity(),
+    getPeers: () => RedAPI.getPeers(),
+    getSystemHealthAudit: () => RedAPI.getSystemHealthAudit(),
+});
