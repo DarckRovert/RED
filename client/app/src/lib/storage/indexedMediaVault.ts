@@ -13,10 +13,12 @@
  */
 
 import { KineticDutyGovernor, DutyCycleProfile } from '../sensors/KineticDutyGovernor';
+import { DeviceKeyVault } from '../crypto/deviceKeyVault';
 
 export interface MediaVaultRecord {
     id: string;
     dataUrl: string;
+    encrypted?: boolean;
     mimeType: string;
     size: number;
     timestamp: number;
@@ -140,10 +142,12 @@ class IndexedMediaVault {
         this.setInMemCache(cleanId, dataUrl);
 
         try {
+            const sealedData = await DeviceKeyVault.encryptText(dataUrl, `media:${cleanId}`);
             const db = await this.getDB();
             const record: MediaVaultRecord = {
                 id: cleanId,
-                dataUrl,
+                dataUrl: sealedData,
+                encrypted: true,
                 mimeType,
                 size: dataUrl.length,
                 timestamp: Date.now(),
@@ -185,22 +189,20 @@ class IndexedMediaVault {
 
         try {
             const db = await this.getDB();
-            return await new Promise<string | null>((resolve) => {
+            const record = await new Promise<MediaVaultRecord | undefined>((resolve) => {
                 const tx = db.transaction(this.storeName, 'readonly');
                 const store = tx.objectStore(this.storeName);
                 const req = store.get(cleanId);
 
-                req.onsuccess = () => {
-                    const record: MediaVaultRecord | undefined = req.result;
-                    if (record && record.dataUrl) {
-                        this.setInMemCache(cleanId, record.dataUrl);
-                        resolve(record.dataUrl);
-                    } else {
-                        resolve(null);
-                    }
-                };
-                req.onerror = () => resolve(null);
+                req.onsuccess = () => resolve(req.result as MediaVaultRecord | undefined);
+                req.onerror = () => resolve(undefined);
             });
+            if (record && record.dataUrl) {
+                const plain = await DeviceKeyVault.decryptText(record.dataUrl, `media:${cleanId}`);
+                this.setInMemCache(cleanId, plain);
+                return plain;
+            }
+            return null;
         } catch (err) {
             this.dbPromise = null;
             console.warn('[MediaVault] Error retrieving media:', err);

@@ -31,6 +31,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(RedDisguisePlugin.class);
         registerPlugin(RedShieldPlugin.class);
         super.onCreate(savedInstanceState);
+        if ("vs".equals(BuildConfig.FLAVOR)) {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        }
 
         // Android 15 (SDK 35) safe system-bar & IME handling to avoid black/dimmed overlay bars
         WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
@@ -47,8 +50,8 @@ public class MainActivity extends BridgeActivity {
         // Critical: Force WebView to use proper device-width scaling for CSS media queries
         android.webkit.WebView webView = this.bridge.getWebView();
         if (webView != null) {
-            // Enable Chrome DevTools remote debugging and console forwarding to Logcat
-            android.webkit.WebView.setWebContentsDebuggingEnabled(true);
+            // Enable Chrome DevTools remote debugging only in DEBUG builds
+            android.webkit.WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
             webView.setBackgroundColor(Color.parseColor("#0A0E1A"));
 
             android.webkit.WebSettings settings = webView.getSettings();
@@ -78,7 +81,9 @@ public class MainActivity extends BridgeActivity {
             });
         }
 
-        copyDebugLogsToPublicStorage();
+        if (BuildConfig.DEBUG) {
+            copyDebugLogsToPublicStorage();
+        }
         requestP2pPermissions();
         handleConversationIntent(getIntent());
     }

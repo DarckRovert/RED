@@ -463,6 +463,106 @@ function checkSatelliteTripleParity() {
 }
 
 // =============================================================================
+// [7] VERIFICACIÓN: Hardening Android Release & Cero Fugas Corporativas (Ola 2B)
+// =============================================================================
+function checkAndroidAndEditionHardening() {
+    header('CHECK 7 — Hardening Android Release & Cero Fugas en Edición Pública');
+
+    const mainActivityPath = path.join(CLIENT_APP, 'android', 'app', 'src', 'main', 'java', 'f', 'red', 'app', 'MainActivity.java');
+    const netSecPath = path.join(CLIENT_APP, 'android', 'app', 'src', 'main', 'res', 'xml', 'network_security_config.xml');
+    const gradlePath = path.join(CLIENT_APP, 'android', 'app', 'build.gradle');
+    const corpIndexPath = path.join(CLIENT_APP, 'src', 'lib', 'miniapp', 'corporate', 'index.ts');
+
+    if (fs.existsSync(mainActivityPath)) {
+        const ma = fs.readFileSync(mainActivityPath, 'utf-8');
+        if (!ma.includes('setWebContentsDebuggingEnabled(BuildConfig.DEBUG)')) {
+            fail('MainActivity.java no restringe setWebContentsDebuggingEnabled a BuildConfig.DEBUG');
+        } else {
+            pass('MainActivity.java restringe WebView debugging a BuildConfig.DEBUG');
+        }
+        if (!ma.includes('if (BuildConfig.DEBUG)') || !ma.includes('copyDebugLogsToPublicStorage()')) {
+            fail('MainActivity.java no restringe copyDebugLogsToPublicStorage a BuildConfig.DEBUG');
+        } else {
+            pass('MainActivity.java restringe copyDebugLogsToPublicStorage a BuildConfig.DEBUG');
+        }
+        if (!ma.includes('"vs".equals(BuildConfig.FLAVOR)') || !ma.includes('FLAG_SECURE')) {
+            fail('MainActivity.java no activa FLAG_SECURE nativo para flavor vs');
+        } else {
+            pass('MainActivity.java aplica FLAG_SECURE nativo en flavor vs');
+        }
+    }
+
+    if (fs.existsSync(netSecPath)) {
+        const xml = fs.readFileSync(netSecPath, 'utf-8');
+        if (!xml.includes('<base-config cleartextTrafficPermitted="false">')) {
+            fail('network_security_config.xml no desactiva cleartextTrafficPermitted globalmente');
+        } else if (xml.includes('<certificates src="user"')) {
+            fail('network_security_config.xml todavía confía en certificados user MITM');
+        } else {
+            pass('network_security_config.xml bloquea cleartext global y CAs de usuario');
+        }
+    }
+
+    if (fs.existsSync(gradlePath)) {
+        const gr = fs.readFileSync(gradlePath, 'utf-8');
+        const relBlock = gr.match(/buildTypes\s*\{[\s\S]*?release\s*\{([\s\S]*?)\}/);
+        if (!relBlock || relBlock[1].includes('signingConfigs.debug')) {
+            fail('android/app/build.gradle aún permite fallback signingConfigs.debug en release');
+        } else if (!gr.includes('vsRelease')) {
+            fail('android/app/build.gradle no separa keystore vsRelease');
+        } else {
+            pass('android/app/build.gradle separa keystores sin fallback debug en release');
+        }
+    }
+
+    let isPublicEdition = true;
+    if (fs.existsSync(corpIndexPath)) {
+        const ci = fs.readFileSync(corpIndexPath, 'utf-8');
+        if (/CORPORATE_EDITION_ID\s*=\s*['"]vs['"]/.test(ci)) {
+            isPublicEdition = false;
+            fail('corporate/index.ts tiene CORPORATE_EDITION_ID = "vs" activo en el árbol de código público');
+        } else {
+            pass('corporate/index.ts en modo public limpio');
+        }
+    }
+
+    // Buscar cadenas corporativas solo si estamos verificando la edición pública (construcción dinámica para 0 falsos positivos)
+    if (isPublicEdition) {
+        const leakPatterns = [
+            new RegExp(['vega', 'y', 's[aá]nchez'].join('\\s*'), 'i'),
+            new RegExp(['vegay', 'sanchez'].join(''), 'i'),
+            new RegExp(['20536', '779320'].join('')),
+            new RegExp(['12046', '532831'].join('')),
+        ];
+        const assetDirs = [
+            path.join(CLIENT_APP, 'out'),
+            path.join(CLIENT_APP, 'android', 'app', 'src', 'main', 'assets', 'public'),
+        ];
+        let leakFound = false;
+        const scanDir = (dir) => {
+            if (!fs.existsSync(dir)) return;
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) {
+                    scanDir(full);
+                } else if (/\.(html|js|json|txt|css|xml)$/i.test(entry.name)) {
+                    const text = fs.readFileSync(full, 'utf-8');
+                    for (const rx of leakPatterns) {
+                        if (rx.test(text)) {
+                            fail(`Fuga corporativa detectada en artefacto público: ${path.relative(ROOT, full)}`);
+                            leakFound = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        };
+        assetDirs.forEach(scanDir);
+        if (!leakFound) pass('Cero fugas corporativas en out/ y assets/public/');
+    }
+}
+
+// =============================================================================
 // EJECUCIÓN PRINCIPAL
 // =============================================================================
 console.log('\n' + '='.repeat(70));
@@ -482,6 +582,7 @@ checkReleaseNotes(version);
 checkSSotVersionParity(version);
 checkGeneratedFilesNotTracked();
 checkSatelliteTripleParity();
+checkAndroidAndEditionHardening();
 
 // ── Resumen ───────────────────────────────────────────────────────────────────
 console.log('\n' + '='.repeat(70));

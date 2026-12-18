@@ -29,7 +29,9 @@ export const RED_EDITION: RedEditionId =
         : 'public';
 
 export const INCLUDE_PUBLIC_APPS: boolean =
-    process.env.NEXT_PUBLIC_RED_INCLUDE_PUBLIC_APPS !== 'false';
+    process.env.NEXT_PUBLIC_RED_INCLUDE_PUBLIC_APPS !== undefined
+        ? process.env.NEXT_PUBLIC_RED_INCLUDE_PUBLIC_APPS !== 'false'
+        : RED_EDITION !== 'vs';
 
 export const PUBLIC_BUILTIN_BUNDLES: RedAppBundle[] = [
     bazaarAppBundle,

@@ -153,6 +153,9 @@ export class RedAppBundleEngine {
 
         media: {
             capturePhoto: (options) => call('media.capturePhoto', options),
+            saveVaultMedia: (id, dataUrl, mimeType) => call('media.saveVaultMedia', { id, dataUrl, mimeType }),
+            getVaultMedia: (idOrUri) => call('media.getVaultMedia', { idOrUri }),
+            deleteVaultMedia: (idOrUri) => call('media.deleteVaultMedia', { idOrUri }),
             scanBarcode: (options) => call('media.scanBarcode', options),
             startAudioCapture: (options, onChunk) => {
                 const eventName = 'media.audioChunk';

@@ -20,6 +20,18 @@ import {
 import { redPaymentGateway } from './RedPaymentGatewayEngine';
 import { meshRouter } from '../mesh/meshRouter';
 import { encode, createPacket } from '../mesh/meshProtocol';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
+import { DeviceKeyVault } from '../crypto/deviceKeyVault';
+import {
+    decryptBridgePayload,
+    encryptBridgePayload,
+    getOrCreateLocalX25519KeyPair,
+    getPeerX25519Key,
+    isE2eContainer,
+    setPeerX25519Key,
+} from '../crypto/bridgeE2e';
+import { indexedMediaVault } from '../storage/indexedMediaVault';
 import { Web3BridgeEngine } from '../network/Web3BridgeEngine';
 import { MonetizationEngine } from '../network/MonetizationEngine';
 import { LocalAIEngine } from '../ai/localAiEngine';
@@ -130,85 +142,105 @@ export class RedSDKBridge {
     private setupMeshRouterListener() {
         if (this.unsubscribeMeshRouter) return;
         this.unsubscribeMeshRouter = meshRouter.onLocalDelivery((packet) => {
-            try {
-                if (!packet || !packet.payload) return;
-                const text = new TextDecoder().decode(packet.payload);
-                if (!text.startsWith('{')) return;
-                const parsed = JSON.parse(text);
+            if (!packet || !packet.payload) return;
+            void (async () => {
+                try {
+                    let rawBytes: Uint8Array = packet.payload;
+                    if (isE2eContainer(rawBytes)) {
+                        const localX = await getOrCreateLocalX25519KeyPair();
+                        rawBytes = await decryptBridgePayload(
+                            rawBytes,
+                            localX.privateKeyHex,
+                            packet.sender || '',
+                            this.context.userDid || ''
+                        );
+                    }
+                    const text = new TextDecoder().decode(rawBytes);
+                    if (!text.startsWith('{')) return;
+                    const parsed = JSON.parse(text);
 
-                if (parsed.appId === this.manifest.id) {
-                    if (parsed.type === 'APP_DATA') {
-                        const subTopic = parsed.topic || 'default';
-                        if (this.meshSubscriptions.has(subTopic) || this.meshSubscriptions.has('*')) {
-                            this.sendEvent('mesh.message', {
-                                topic: subTopic,
+                    if (parsed.appId === this.manifest.id) {
+                        if (parsed.type === 'APP_DATA') {
+                            const subTopic = parsed.topic || 'default';
+                            if (this.meshSubscriptions.has(subTopic) || this.meshSubscriptions.has('*')) {
+                                this.sendEvent('mesh.message', {
+                                    topic: subTopic,
+                                    from: packet.sender || 'unknown',
+                                    payload: parsed.payload,
+                                    timestamp: parsed.timestamp || packet.timestamp || Date.now(),
+                                });
+                            }
+                        } else if (parsed.type === 'APP_DATA_DIRECT') {
+                            this.sendEvent('mesh.directMessage', {
                                 from: packet.sender || 'unknown',
                                 payload: parsed.payload,
                                 timestamp: parsed.timestamp || packet.timestamp || Date.now(),
                             });
-                        }
-                    } else if (parsed.type === 'APP_DATA_DIRECT') {
-                        this.sendEvent('mesh.directMessage', {
-                            from: packet.sender || 'unknown',
-                            payload: parsed.payload,
-                            timestamp: parsed.timestamp || packet.timestamp || Date.now(),
-                        });
-                    } else if (parsed.type === 'APP_RPC_RESP' && parsed.reqId) {
-                        const pending = this.pendingRpcRequests.get(String(parsed.reqId));
-                        if (pending) {
-                            clearTimeout(pending.timer);
-                            this.pendingRpcRequests.delete(String(parsed.reqId));
-                            if (parsed.ok === false) {
-                                pending.reject(new Error(String(parsed.error || 'RPC error')));
-                            } else {
-                                pending.resolve(parsed.result ?? parsed.payload);
+                        } else if (parsed.type === 'APP_RPC_RESP' && parsed.reqId) {
+                            const resData = parsed.result ?? parsed.payload;
+                            if (resData && typeof resData === 'object' && typeof resData.x25519_pub_hex === 'string') {
+                                setPeerX25519Key(packet.sender || resData.central_did || '', resData.x25519_pub_hex);
                             }
-                        }
-                    } else if (parsed.type === 'APP_RPC_CHUNK' && parsed.reqId) {
-                        const nowMs = Date.now();
-                        for (const [ck, cv] of this.rpcChunks.entries()) {
-                            if (nowMs - cv.ts > 60_000) this.rpcChunks.delete(ck);
-                        }
-                        const totalChunks = Number(parsed.total || 1);
-                        if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 64) {
-                            return;
-                        }
-                        const key = String(parsed.reqId);
-                        const entry = this.rpcChunks.get(key) || {
-                            total: totalChunks,
-                            parts: new Array(totalChunks).fill(''),
-                            ts: nowMs,
-                        };
-                        const idx = Number(parsed.idx);
-                        if (Number.isInteger(idx) && idx >= 0 && idx < entry.total) {
-                            entry.parts[idx] = String(parsed.data || '');
-                        }
-                        this.rpcChunks.set(key, entry);
-                        if (entry.parts.every((p) => p !== '')) {
-                            this.rpcChunks.delete(key);
-                            const pending = this.pendingRpcRequests.get(key);
-                            try {
-                                const joined = JSON.parse(entry.parts.join(''));
-                                if (pending) {
-                                    clearTimeout(pending.timer);
-                                    this.pendingRpcRequests.delete(key);
-                                    if (joined.ok === false) {
-                                        pending.reject(new Error(String(joined.error || 'RPC error')));
-                                    } else {
-                                        pending.resolve(joined.result ?? joined.payload ?? joined);
-                                    }
+                            const pending = this.pendingRpcRequests.get(String(parsed.reqId));
+                            if (pending) {
+                                clearTimeout(pending.timer);
+                                this.pendingRpcRequests.delete(String(parsed.reqId));
+                                if (parsed.ok === false) {
+                                    pending.reject(new Error(String(parsed.error || 'RPC error')));
+                                } else {
+                                    pending.resolve(resData);
                                 }
-                            } catch (parseErr) {
-                                if (pending) {
-                                    clearTimeout(pending.timer);
-                                    this.pendingRpcRequests.delete(key);
-                                    pending.reject(parseErr instanceof Error ? parseErr : new Error('Invalid chunked RPC JSON'));
+                            }
+                        } else if (parsed.type === 'APP_RPC_CHUNK' && parsed.reqId) {
+                            const nowMs = Date.now();
+                            for (const [ck, cv] of this.rpcChunks.entries()) {
+                                if (nowMs - cv.ts > 60_000) this.rpcChunks.delete(ck);
+                            }
+                            const totalChunks = Number(parsed.total || 1);
+                            if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 64) {
+                                return;
+                            }
+                            const key = String(parsed.reqId);
+                            const entry = this.rpcChunks.get(key) || {
+                                total: totalChunks,
+                                parts: new Array(totalChunks).fill(''),
+                                ts: nowMs,
+                            };
+                            const idx = Number(parsed.idx);
+                            if (Number.isInteger(idx) && idx >= 0 && idx < entry.total) {
+                                entry.parts[idx] = String(parsed.data || '');
+                            }
+                            this.rpcChunks.set(key, entry);
+                            if (entry.parts.every((p) => p !== '')) {
+                                this.rpcChunks.delete(key);
+                                const pending = this.pendingRpcRequests.get(key);
+                                try {
+                                    const joined = JSON.parse(entry.parts.join(''));
+                                    const jRes = joined.result ?? joined.payload ?? joined;
+                                    if (jRes && typeof jRes === 'object' && typeof jRes.x25519_pub_hex === 'string') {
+                                        setPeerX25519Key(packet.sender || jRes.central_did || '', jRes.x25519_pub_hex);
+                                    }
+                                    if (pending) {
+                                        clearTimeout(pending.timer);
+                                        this.pendingRpcRequests.delete(key);
+                                        if (joined.ok === false) {
+                                            pending.reject(new Error(String(joined.error || 'RPC error')));
+                                        } else {
+                                            pending.resolve(jRes);
+                                        }
+                                    }
+                                } catch (parseErr) {
+                                    if (pending) {
+                                        clearTimeout(pending.timer);
+                                        this.pendingRpcRequests.delete(key);
+                                        pending.reject(parseErr instanceof Error ? parseErr : new Error('Invalid chunked RPC JSON'));
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            } catch {}
+                } catch {}
+            })();
         });
     }
 
@@ -368,16 +400,25 @@ export class RedSDKBridge {
                 const timeoutMs = Math.max(1000, Math.min(150000, Number(params?.timeoutMs || 12000)));
                 const reqId = `rpc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
+                const localX = await getOrCreateLocalX25519KeyPair();
+                const peerX = getPeerX25519Key(targetDid);
                 const envelope = {
                     type: 'APP_RPC_REQ',
                     appId: this.manifest.id,
                     reqId,
                     topic,
+                    clientX25519PubHex: localX.publicKeyHex,
                     payload: params?.payload ?? {},
                     timestamp: Date.now(),
                 };
                 const rawJson = JSON.stringify(envelope);
                 const CHUNK_SIZE = 18000;
+                const maybeEncryptFrame = async (bytes: Uint8Array): Promise<Uint8Array> => {
+                    if (peerX) {
+                        return await encryptBridgePayload(bytes, peerX, this.context.userDid || '', targetDid);
+                    }
+                    return bytes;
+                };
 
                 const waitPromise = new Promise<any>((resolve, reject) => {
                     const timer = setTimeout(() => {
@@ -391,7 +432,8 @@ export class RedSDKBridge {
 
                 try {
                     if (rawJson.length <= CHUNK_SIZE) {
-                        await meshRouter.send(targetDid, new TextEncoder().encode(rawJson));
+                        const wireBytes = await maybeEncryptFrame(new TextEncoder().encode(rawJson));
+                        await meshRouter.send(targetDid, wireBytes);
                     } else {
                         const total = Math.ceil(rawJson.length / CHUNK_SIZE);
                         for (let i = 0; i < total; i++) {
@@ -401,9 +443,11 @@ export class RedSDKBridge {
                                 reqId,
                                 idx: i,
                                 total,
+                                clientX25519PubHex: localX.publicKeyHex,
                                 data: rawJson.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE),
                             };
-                            await meshRouter.send(targetDid, new TextEncoder().encode(JSON.stringify(chunkEnv)));
+                            const wireBytes = await maybeEncryptFrame(new TextEncoder().encode(JSON.stringify(chunkEnv)));
+                            await meshRouter.send(targetDid, wireBytes);
                         }
                     }
                     return await waitPromise;
@@ -422,7 +466,11 @@ export class RedSDKBridge {
                 this.requirePermission('mesh_direct');
                 const hostDid = String(params?.hostDid || '').trim();
                 const relayUrl = String(params?.relayUrl || '').trim();
+                const x25519PubHex = String(params?.x25519PubHex || '').trim();
                 const trustedDids = Array.isArray(params?.trustedDids) ? params.trustedDids.map(String) : null;
+                if (hostDid && x25519PubHex) {
+                    setPeerX25519Key(hostDid, x25519PubHex);
+                }
                 if (hostDid) {
                     try {
                         const { mqttRelay } = await import('../mesh/mqttRelayTransport');
@@ -441,7 +489,7 @@ export class RedSDKBridge {
                         HiveMindEngine.setTrustedHiveDids(trustedDids, params?.strict !== false);
                     } catch {}
                 }
-                return { configured: true, hostDid: hostDid || null };
+                return { configured: true, hostDid: hostDid || null, e2eReady: Boolean(hostDid && getPeerX25519Key(hostDid)) };
             }
 
             // --- 3. Pasarela de Pagos Multi-Rail ---
@@ -458,23 +506,35 @@ export class RedSDKBridge {
                     web3: web3.getState(),
                 };
 
-            // --- 4. Almacenamiento Aislado y Cifrado ---
+            // --- 4. Almacenamiento Aislado y Cifrado AES-256-GCM (Keystore / WebCrypto) ---
             case 'storage.getItem': {
                 this.requirePermission('storage');
-                const rawVal = localStorage.getItem(this.storagePrefix + params?.key);
+                const fullKey = this.storagePrefix + String(params?.key || '');
+                const rawVal = localStorage.getItem(fullKey);
                 if (!rawVal) return null;
                 try {
-                    return JSON.parse(rawVal);
+                    const plainVal = await DeviceKeyVault.decryptText(rawVal, `storage:${fullKey}`);
+                    try {
+                        return JSON.parse(plainVal);
+                    } catch {
+                        return plainVal;
+                    }
                 } catch {
-                    return rawVal;
+                    return null;
                 }
             }
 
-            case 'storage.setItem':
+            case 'storage.setItem': {
                 this.requirePermission('storage');
                 if (!params?.key) throw new Error("Key es requerida");
-                localStorage.setItem(this.storagePrefix + params.key, JSON.stringify(params.value));
-                return { success: true };
+                const fullKey = this.storagePrefix + String(params.key);
+                const sealedVal = await DeviceKeyVault.encryptText(
+                    JSON.stringify(params.value ?? null),
+                    `storage:${fullKey}`
+                );
+                localStorage.setItem(fullKey, sealedVal);
+                return { success: true, encrypted: true };
+            }
 
             case 'storage.removeItem':
                 this.requirePermission('storage');
@@ -691,6 +751,34 @@ export class RedSDKBridge {
             case 'media.capturePhoto': {
                 this.requirePermission('camera');
                 return await this.captureCompressedPhoto(Number(params?.maxDim || 1280), Number(params?.quality || 0.78));
+            }
+
+            case 'media.saveVaultMedia': {
+                this.requirePermission('storage');
+                const idRaw = String(params?.id || '').trim() || `media_${Date.now()}`;
+                const dataUrl = String(params?.dataUrl || '');
+                const mimeType = String(params?.mimeType || 'image/jpeg');
+                if (!dataUrl) throw new Error('dataUrl requerido para saveVaultMedia');
+                const uri = await indexedMediaVault.saveMedia(idRaw, dataUrl, mimeType, { appId: this.manifest.id });
+                const hashHex = bytesToHex(sha256(new TextEncoder().encode(dataUrl)));
+                return { uri, sha256: hashHex, encrypted: true };
+            }
+
+            case 'media.getVaultMedia': {
+                this.requirePermission('storage');
+                const idOrUri = String(params?.idOrUri || '').trim();
+                if (!idOrUri) return { dataUrl: '' };
+                const dataUrl = await indexedMediaVault.resolveMediaUrl(idOrUri);
+                return { dataUrl: dataUrl || '' };
+            }
+
+            case 'media.deleteVaultMedia': {
+                this.requirePermission('storage');
+                const idOrUri = String(params?.idOrUri || '').trim();
+                if (idOrUri) {
+                    await indexedMediaVault.deleteMedia(idOrUri);
+                }
+                return { deleted: true };
             }
 
             case 'media.scanBarcode': {
@@ -1106,8 +1194,21 @@ export class RedSDKBridge {
     }
 
     private async outboxPut(record: any): Promise<void> {
+        const sealedPayload = await DeviceKeyVault.encryptText(
+            JSON.stringify(record?.payload ?? {}),
+            `outbox:${String(record?.key || '')}`
+        );
+        const storedRec = {
+            key: String(record.key),
+            appId: String(record.appId || ''),
+            queue: String(record.queue || 'default'),
+            id: String(record.id || ''),
+            encryptedPayload: sealedPayload,
+            encrypted: true,
+            createdAt: Number(record.createdAt || Date.now()),
+        };
         if (typeof indexedDB === 'undefined') {
-            memoryOutbox.set(record.key, record);
+            memoryOutbox.set(storedRec.key, storedRec);
             return;
         }
         const db = await this.openOutboxDb();
@@ -1121,7 +1222,7 @@ export class RedSDKBridge {
             };
             try {
                 const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-                tx.objectStore(OUTBOX_STORE).put(record);
+                tx.objectStore(OUTBOX_STORE).put(storedRec);
                 tx.oncomplete = () => { closeOnce(); resolve(); };
                 tx.onerror = () => { closeOnce(); reject(tx.error || new Error('IndexedDB write failed')); };
                 tx.onabort = () => { closeOnce(); reject(tx.error || new Error('IndexedDB transaction aborted')); };
@@ -1132,15 +1233,32 @@ export class RedSDKBridge {
         });
     }
 
+    private async decryptOutboxRecord(rawRec: any): Promise<any> {
+        if (!rawRec || typeof rawRec !== 'object') return rawRec;
+        if (typeof rawRec.encryptedPayload === 'string') {
+            try {
+                const plain = await DeviceKeyVault.decryptText(rawRec.encryptedPayload, `outbox:${String(rawRec.key || '')}`);
+                return {
+                    ...rawRec,
+                    payload: JSON.parse(plain),
+                };
+            } catch {
+                return { ...rawRec, payload: null, decryptError: true };
+            }
+        }
+        return rawRec;
+    }
+
     private async outboxQuery(queue: string): Promise<any[]> {
         const prefix = `${this.manifest.id}:${queue}:`;
         if (typeof indexedDB === 'undefined') {
-            return Array.from(memoryOutbox.values())
+            const rawList = Array.from(memoryOutbox.values())
                 .filter((v) => String(v.key || '').startsWith(prefix))
                 .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+            return await Promise.all(rawList.map((r) => this.decryptOutboxRecord(r)));
         }
         const db = await this.openOutboxDb();
-        return await new Promise<any[]>((resolve, reject) => {
+        const rawList = await new Promise<any[]>((resolve, reject) => {
             let closed = false;
             const closeOnce = () => {
                 if (!closed) {
@@ -1166,6 +1284,7 @@ export class RedSDKBridge {
                 reject(err);
             }
         });
+        return await Promise.all(rawList.map((r) => this.decryptOutboxRecord(r)));
     }
 
     private async outboxDelete(key: string): Promise<void> {

@@ -1,6 +1,6 @@
 {
   "name": "red-app",
-  "version": "126.5.6",
+  "version": "126.6.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "scripts": {
@@ -8,7 +8,7 @@
     "dev": "next dev",
     "build": "next build",
     "build:mobile": "node -e \"const cp=require('child_process'); cp.execSync('node scripts/prepare_edition.js --edition=public', {stdio:'inherit'}); process.env.GITHUB_PAGES=''; process.env.NEXT_PUBLIC_BASE_PATH=''; process.env.NEXT_PUBLIC_RED_EDITION='public'; cp.execSync('next build', {stdio: 'inherit', env: {...process.env, GITHUB_PAGES: '', NEXT_PUBLIC_BASE_PATH: '', NEXT_PUBLIC_RED_EDITION: 'public'}});\"",
-    "build:mobile:vs": "node -e \"const cp=require('child_process'); cp.execSync('node scripts/prepare_edition.js --edition=vs', {stdio:'inherit'}); process.env.GITHUB_PAGES=''; process.env.NEXT_PUBLIC_BASE_PATH=''; process.env.NEXT_PUBLIC_RED_EDITION='vs'; cp.execSync('next build', {stdio: 'inherit', env: {...process.env, GITHUB_PAGES: '', NEXT_PUBLIC_BASE_PATH: '', NEXT_PUBLIC_RED_EDITION: 'vs'}});\"",
+    "build:mobile:vs": "node -e \"const cp=require('child_process'); cp.execSync('node scripts/prepare_edition.js --edition=vs', {stdio:'inherit'}); process.env.GITHUB_PAGES=''; process.env.NEXT_PUBLIC_BASE_PATH=''; process.env.NEXT_PUBLIC_RED_EDITION='vs'; process.env.NEXT_PUBLIC_RED_INCLUDE_PUBLIC_APPS='false'; cp.execSync('next build', {stdio: 'inherit', env: {...process.env, GITHUB_PAGES: '', NEXT_PUBLIC_BASE_PATH: '', NEXT_PUBLIC_RED_EDITION: 'vs', NEXT_PUBLIC_RED_INCLUDE_PUBLIC_APPS: 'false'}});\"",
     "build:aab": "node -e \"const cp=require('child_process'), p=process.platform==='win32'?'.\\\\gradlew.bat':'./gradlew'; cp.execSync(p + ' bundleStandardRelease', {cwd: 'android', stdio: 'inherit'});\"",
     "build:apk": "node -e \"const cp=require('child_process'), p=process.platform==='win32'?'.\\\\gradlew.bat':'./gradlew'; cp.execSync(p + ' assembleStandardRelease', {cwd: 'android', stdio: 'inherit'});\"",
     "build:apk:vs": "node -e \"const cp=require('child_process'), p=process.platform==='win32'?'.\\\\gradlew.bat':'./gradlew'; cp.execSync(p + ' assembleVsRelease', {cwd: 'android', stdio: 'inherit'});\"",

@@ -6,6 +6,7 @@
 
 import { RingtoneType } from "./CallRingtoneEngine";
 import type { LanguageMode } from "./i18n/i18nEngine";
+import { RED_EDITION } from "./miniapp/editionCatalog";
 import type { SovereignPaymentPassport } from "./miniapp/RedSDKTypes";
 
 export type TacticalThemeId = 
@@ -252,7 +253,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
     hapticsEnabled: true,
     soundsEnabled: true,
     sosSirenEnabled: true,
-    privacyScreen: false,
+    privacyScreen: RED_EDITION === 'vs',
     autoDestructDefault: 'off',
     meshPowerProfile: 'balanced',
     imageCompression: 'medium',

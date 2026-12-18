@@ -53,6 +53,7 @@ import { SoundMeshEngine, SoundMeshPacket } from '../audio/SoundMeshEngine';
 import { globalShield } from '../network/GlobalShieldEngine';
 import { multipathBonding, MultipathBondingEngine } from './MultipathBondingEngine';
 import { loraTdmaScheduler } from './LoRaTdmaSchedulerEngine';
+import { isE2eContainer } from '../crypto/bridgeE2e';
 import { LamportMeshClockEngine } from './LamportMeshClockEngine';
 import { broadcastStormGuardEngine } from './BroadcastStormGuardEngine';
 import { tacticalMicroBurst } from './TacticalMicroBurstEngine';
@@ -1332,10 +1333,10 @@ class MeshRouter {
     } catch {}
 
     let finalPayload = payload;
-    let packetFlags = 0x01; // default encrypted
+    let packetFlags = isE2eContainer(payload) ? 0x01 : 0x00;
 
     // ── NIST FIPS 203 ML-KEM-768 + X25519 HPKE Post-Quantum Encapsulation ──
-    if (!isBroadcast && !isProtocol) {
+    if (!isBroadcast && !isProtocol && !isE2eContainer(payload)) {
       const peer = this.peers.get(canonicalRecipient) || this.peers.get(recipientHash);
       let targetKyber = peer?.kyberPublicKey;
       let targetX25519 = peer?.x25519PublicKey || peer?.publicKey;
@@ -1366,7 +1367,7 @@ class MeshRouter {
         } catch (pqcErr) {
           console.warn('[MeshRouter] PQC encapsulation fallback to standard payload:', pqcErr);
           finalPayload = payload;
-          packetFlags = 0x01;
+          packetFlags = isE2eContainer(payload) ? 0x01 : 0x00;
         }
       }
     }

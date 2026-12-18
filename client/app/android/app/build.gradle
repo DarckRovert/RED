@@ -8,8 +8,8 @@ android {
         applicationId "f.red.app"
         minSdkVersion 24
         targetSdkVersion 35
-        versionCode 126506
-        versionName "126.5.6"
+        versionCode 126600
+        versionName "126.6.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         multiDexEnabled true
 
@@ -50,16 +50,27 @@ android {
                 v1SigningEnabled true
                 v2SigningEnabled true
             } else if (file("../red-release.keystore").exists()) {
-                // Firma desde keystore local — credenciales DEBEN estar en gradle.properties (excluido del repo)
-                // Crear: client/app/android/gradle.properties con:
-                //   RED_RELEASE_STORE_FILE=../red-release.keystore
-                //   RED_RELEASE_STORE_PASSWORD=<tu_password>
-                //   RED_RELEASE_KEY_ALIAS=red-release-key
-                //   RED_RELEASE_KEY_PASSWORD=<tu_password>
                 storeFile file("../red-release.keystore")
                 storePassword project.findProperty('RED_RELEASE_STORE_PASSWORD') ?: System.getenv('RED_RELEASE_STORE_PASSWORD') ?: ''
                 keyAlias project.findProperty('RED_RELEASE_KEY_ALIAS') ?: System.getenv('RED_RELEASE_KEY_ALIAS') ?: 'red-release-key'
                 keyPassword project.findProperty('RED_RELEASE_KEY_PASSWORD') ?: System.getenv('RED_RELEASE_KEY_PASSWORD') ?: ''
+                v1SigningEnabled true
+                v2SigningEnabled true
+            }
+        }
+        vsRelease {
+            if (project.hasProperty('VS_RELEASE_STORE_FILE')) {
+                storeFile file(VS_RELEASE_STORE_FILE)
+                storePassword project.findProperty('VS_RELEASE_STORE_PASSWORD') ?: System.getenv('VS_RELEASE_STORE_PASSWORD') ?: ''
+                keyAlias project.findProperty('VS_RELEASE_KEY_ALIAS') ?: System.getenv('VS_RELEASE_KEY_ALIAS') ?: 'vs-release-key'
+                keyPassword project.findProperty('VS_RELEASE_KEY_PASSWORD') ?: System.getenv('VS_RELEASE_KEY_PASSWORD') ?: ''
+                v1SigningEnabled true
+                v2SigningEnabled true
+            } else if (file("../red-vs-release.keystore").exists()) {
+                storeFile file("../red-vs-release.keystore")
+                storePassword project.findProperty('VS_RELEASE_STORE_PASSWORD') ?: System.getenv('VS_RELEASE_STORE_PASSWORD') ?: ''
+                keyAlias project.findProperty('VS_RELEASE_KEY_ALIAS') ?: System.getenv('VS_RELEASE_KEY_ALIAS') ?: 'vs-release-key'
+                keyPassword project.findProperty('VS_RELEASE_KEY_PASSWORD') ?: System.getenv('VS_RELEASE_KEY_PASSWORD') ?: ''
                 v1SigningEnabled true
                 v2SigningEnabled true
             }
@@ -75,12 +86,41 @@ android {
         release {
             minifyEnabled false
             shrinkResources false
-            if (project.hasProperty('RED_RELEASE_STORE_FILE') || file("../red-release.keystore").exists()) {
-                signingConfig signingConfigs.release
-            } else {
-                signingConfig signingConfigs.debug
-            }
+            signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    androidComponents {
+        onVariants(selector().withBuildType('release')) { variant ->
+            if (variant.flavorName == 'vs') {
+                variant.signingConfig.setConfig(signingConfigs.getByName('vsRelease'))
+            } else {
+                variant.signingConfig.setConfig(signingConfigs.getByName('release'))
+            }
+        }
+    }
+
+    gradle.taskGraph.whenReady { taskGraph ->
+        def needsVsRelease = taskGraph.allTasks.any {
+            it.path.endsWith(':assembleVsRelease') || it.path.endsWith(':bundleVsRelease') || it.path.endsWith(':packageVsRelease')
+        }
+        if (needsVsRelease) {
+            def hasVsStore = project.hasProperty('VS_RELEASE_STORE_FILE') || file("../red-vs-release.keystore").exists()
+            def vsPass = project.findProperty('VS_RELEASE_STORE_PASSWORD') ?: System.getenv('VS_RELEASE_STORE_PASSWORD') ?: ''
+            if (!hasVsStore || !vsPass) {
+                throw new GradleException("Missing VS_RELEASE keystore/credentials for vsRelease build (debug signing fallback disabled)")
+            }
+        }
+        def needsStdRelease = taskGraph.allTasks.any {
+            it.path.endsWith(':assembleStandardRelease') || it.path.endsWith(':bundleStandardRelease') || it.path.endsWith(':packageStandardRelease')
+        }
+        if (needsStdRelease) {
+            def hasStdStore = project.hasProperty('RED_RELEASE_STORE_FILE') || file("../red-release.keystore").exists()
+            def stdPass = project.findProperty('RED_RELEASE_STORE_PASSWORD') ?: System.getenv('RED_RELEASE_STORE_PASSWORD') ?: ''
+            if (!hasStdStore || !stdPass) {
+                throw new GradleException("Missing RED_RELEASE keystore/credentials for standardRelease build (debug signing fallback disabled)")
+            }
         }
     }
     
