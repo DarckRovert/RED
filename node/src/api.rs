@@ -114,32 +114,23 @@ async fn verify_session_token(
         "/api/ai/status",
         "/api/tags",
         "/v1/models",
-        "/v1/chat/completions",
-        "/api/generate",
-        "/api/conversations",
         "/api/mesh/apk",
     ];
     if public
         .iter()
-        .any(|p| path == *p || path.starts_with("/relay/") || path.starts_with("/api/messages/"))
+        .any(|p| path == *p || path.starts_with("/relay/"))
     {
         return Ok(next.run(req).await);
     }
 
-    // Acceso desde consola local de escritorio (loopback)
+    // Acceso desde consola local de escritorio (loopback real vía ConnectInfo<SocketAddr>, nunca Host header)
     let is_loopback = req
-        .headers()
-        .get("host")
-        .and_then(|h| h.to_str().ok())
-        .map(|h| {
-            h.starts_with("localhost:")
-                || h.starts_with("127.0.0.1:")
-                || h == "localhost"
-                || h == "127.0.0.1"
-        })
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|ci| ci.0.ip().is_loopback())
         .unwrap_or(false);
 
-    // Verificar token en header X-Red-Session-Token o Authorization Bearer
+    // Verificar token en header X-Red-Session-Token o Authorization Bearer (comparación constante)
     let provided = req
         .headers()
         .get("x-red-session-token")
@@ -152,7 +143,18 @@ async fn verify_session_token(
         })
         .unwrap_or("");
 
-    if is_loopback || provided == state.session_token.as_str() {
+    let token_ok = {
+        use subtle::ConstantTimeEq;
+        !state.session_token.is_empty()
+            && !provided.is_empty()
+            && provided
+                .as_bytes()
+                .ct_eq(state.session_token.as_bytes())
+                .unwrap_u8()
+                == 1
+    };
+
+    if is_loopback || token_ok {
         Ok(next.run(req).await)
     } else {
         Err(StatusCode::UNAUTHORIZED)
@@ -3236,6 +3238,70 @@ async fn handle_cybertunnel_status() -> impl IntoResponse {
     resp
 }
 
+fn is_forbidden_ssrf_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.octets()[0] == 100 && (v4.octets()[1] & 0xC0) == 64
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_forbidden_ssrf_ip(std::net::IpAddr::V4(mapped));
+            }
+            let seg0 = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (seg0 & 0xFE00) == 0xFC00 // ULA fc00::/7
+                || (seg0 & 0xFFC0) == 0xFE80 // link-local fe80::/10
+        }
+    }
+}
+
+async fn validate_outbound_tunnel_url(raw_url: &str) -> Result<(), String> {
+    let parsed = reqwest::Url::parse(raw_url).map_err(|_| "URL inválida".to_string())?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        _ => return Err("Esquema no permitido (solo http/https)".to_string()),
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "URL sin host".to_string())?
+        .trim_matches(['[', ']'])
+        .to_lowercase();
+    if host == "localhost" || host.ends_with(".localhost") {
+        return Err("Destino loopback bloqueado (anti-SSRF)".to_string());
+    }
+    let port = parsed.port_or_known_default().unwrap_or(80);
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        if is_forbidden_ssrf_ip(ip) {
+            return Err("Destino IP privada/interna bloqueado (anti-SSRF)".to_string());
+        }
+        return Ok(());
+    }
+    let addrs = tokio::net::lookup_host((host.as_str(), port))
+        .await
+        .map_err(|_| "No se pudo resolver el host destino".to_string())?;
+    let mut resolved_any = false;
+    for addr in addrs {
+        resolved_any = true;
+        if is_forbidden_ssrf_ip(addr.ip()) {
+            return Err("Destino resuelve a IP privada/interna bloqueada (anti-SSRF)".to_string());
+        }
+    }
+    if !resolved_any {
+        return Err("Host sin direcciones IP válidas".to_string());
+    }
+    Ok(())
+}
+
+const MAX_TUNNEL_RESPONSE_BYTES: usize = 10 * 1024 * 1024;
+
 async fn handle_red_tunnel(headers: HeaderMap, body: axum::body::Bytes) -> impl IntoResponse {
     let forward_url = headers
         .get("x-red-forward-url")
@@ -3243,7 +3309,13 @@ async fn handle_red_tunnel(headers: HeaderMap, body: axum::body::Bytes) -> impl 
         .map(|s| s.to_string());
 
     if let Some(target_url) = forward_url {
+        if let Err(msg) = validate_outbound_tunnel_url(&target_url).await {
+            let mut err_resp = Response::new(Body::from(format!("SSRF blocked: {}", msg)));
+            *err_resp.status_mut() = StatusCode::FORBIDDEN;
+            return err_resp;
+        }
         let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(std::time::Duration::from_secs(10))
             .build()
             .unwrap_or_default();
@@ -3258,6 +3330,11 @@ async fn handle_red_tunnel(headers: HeaderMap, body: axum::body::Bytes) -> impl 
                     .unwrap_or("text/html")
                     .to_string();
                 let bytes = resp.bytes().await.unwrap_or_default();
+                if bytes.len() > MAX_TUNNEL_RESPONSE_BYTES {
+                    let mut err_resp = Response::new(Body::from("Response exceeds 10 MB limit"));
+                    *err_resp.status_mut() = StatusCode::BAD_GATEWAY;
+                    return err_resp;
+                }
 
                 let mut out_resp = Response::new(Body::from(bytes));
                 *out_resp.status_mut() = status;
@@ -3306,7 +3383,18 @@ async fn handle_red_tunnel(headers: HeaderMap, body: axum::body::Bytes) -> impl 
 }
 
 async fn handle_cybertunnel_proxy(Json(req): Json<CyberTunnelProxyRequest>) -> impl IntoResponse {
+    if let Err(msg) = validate_outbound_tunnel_url(&req.url).await {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "ok": false,
+                "error": format!("SSRF blocked: {}", msg)
+            })),
+        )
+            .into_response();
+    }
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(12))
         .build()
         .unwrap_or_default();
@@ -3336,7 +3424,18 @@ async fn handle_cybertunnel_proxy(Json(req): Json<CyberTunnelProxyRequest>) -> i
     match req_builder.send().await {
         Ok(resp) => {
             let status = resp.status().as_u16();
-            let text = resp.text().await.unwrap_or_default();
+            let raw_bytes = resp.bytes().await.unwrap_or_default();
+            if raw_bytes.len() > MAX_TUNNEL_RESPONSE_BYTES {
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(serde_json::json!({
+                        "ok": false,
+                        "error": "Response exceeds 10 MB limit"
+                    })),
+                )
+                    .into_response();
+            }
+            let text = String::from_utf8_lossy(&raw_bytes).into_owned();
             (
                 StatusCode::OK,
                 Json(serde_json::json!({

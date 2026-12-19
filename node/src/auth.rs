@@ -38,6 +38,7 @@ fn extract_token(headers: &HeaderMap) -> Option<&str> {
 /// - `GET /api/status` — needed for the UI to show "online" before login
 /// - `GET /` and static assets — public landing page
 pub async fn auth_middleware(
+    axum::extract::State(state): axum::extract::State<crate::api::ApiState>,
     headers: axum::http::header::HeaderMap,
     request: Request,
     next: Next,
@@ -52,30 +53,36 @@ pub async fn auth_middleware(
         "/qrcode.min.js",
         "/api/status",
         "/api/identity",
-        "/api/conversations",
         "/api/network/lan-endpoints",
         "/api/hardware/lora/ports",
         "/relay/stats",
         "/relay/health",
         "/relay/ws",
-        // SSE and WebSocket endpoints cannot send custom Authorization headers in standard browsers
-        "/api/events",
-        "/api/network/outbound",
         "/local-signal",
         "/api/ai/status",
         "/api/tags",
         "/v1/models",
-        "/v1/chat/completions",
-        "/api/generate",
-        "/api/ai/copilot",
     ];
 
     if public_paths.iter().any(|p| path == *p) {
         return next.run(request).await;
     }
 
-    // Determine expected token from RED_PASSWORD or session.token
+    // Loopback access strictly via peer socket address (never Host header)
+    let is_loopback = request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|ci| ci.0.ip().is_loopback())
+        .unwrap_or(false);
+    if is_loopback {
+        return next.run(request).await;
+    }
+
+    // Determine expected token from runtime state.session_token, RED_PASSWORD, or session.token files
     let mut expected_tokens = Vec::new();
+    if !state.session_token.is_empty() {
+        expected_tokens.push(state.session_token.as_ref().clone());
+    }
     if let Ok(password) = std::env::var("RED_PASSWORD") {
         if !password.is_empty() {
             expected_tokens.push(hex::encode(blake3_hash(password.as_bytes())));
@@ -97,8 +104,8 @@ pub async fn auth_middleware(
     }
 
     if expected_tokens.is_empty() {
-        // If no password or token configured: allow all access (dev mode)
-        return next.run(request).await;
+        // Fail-closed: refuse unauthenticated non-loopback requests when no token is configured
+        return (StatusCode::UNAUTHORIZED, "Authentication required").into_response();
     }
 
     // Check the provided token

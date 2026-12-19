@@ -585,7 +585,7 @@ export class SovereignShieldEngine {
                     hasOverlayPermission: true
                 },
                 {
-                    packageName: process.env.NEXT_PUBLIC_RED_EDITION === 'vs' ? "f.red.app.vs" : "f.red.app",
+                    packageName: process.env.NEXT_PUBLIC_RED_APP_ID || "f.red.app",
                     appName: getActiveEditionMeta()?.appName || "RED Sovereign Mesh",
                     isSystemApp: false,
                     riskScore: 10,

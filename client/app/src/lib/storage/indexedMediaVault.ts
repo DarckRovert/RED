@@ -157,15 +157,15 @@ class IndexedMediaVault {
             await new Promise<void>((resolve, reject) => {
                 const tx = db.transaction(this.storeName, 'readwrite');
                 const store = tx.objectStore(this.storeName);
-                const putReq = store.put(record);
-
-                putReq.onsuccess = () => resolve();
-                putReq.onerror = () => reject(putReq.error);
+                store.put(record);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || new Error('IndexedDB put error'));
+                tx.onabort = () => reject(tx.error || new Error('IndexedDB put aborted'));
             });
 
             return `red_vault://${cleanId}`;
         } catch (err) {
-            this.dbPromise = null;
+            await this.closeDB().catch(() => {});
             console.warn('[MediaVault] Fallback saving to memory cache:', err);
             return dataUrl;
         }
@@ -204,7 +204,7 @@ class IndexedMediaVault {
             }
             return null;
         } catch (err) {
-            this.dbPromise = null;
+            await this.closeDB().catch(() => {});
             console.warn('[MediaVault] Error retrieving media:', err);
             return null;
         }
@@ -241,7 +241,7 @@ class IndexedMediaVault {
                 req.onerror = () => resolve(false);
             });
         } catch {
-            this.dbPromise = null;
+            await this.closeDB().catch(() => {});
             return false;
         }
     }
@@ -260,12 +260,13 @@ class IndexedMediaVault {
             await new Promise<void>((resolve, reject) => {
                 const tx = db.transaction(this.storeName, 'readwrite');
                 const store = tx.objectStore(this.storeName);
-                const req = store.delete(cleanId);
-                req.onsuccess = () => resolve();
-                req.onerror = () => reject(req.error);
+                store.delete(cleanId);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || new Error('IndexedDB delete error'));
+                tx.onabort = () => reject(tx.error || new Error('IndexedDB delete aborted'));
             });
         } catch (err) {
-            this.dbPromise = null;
+            await this.closeDB().catch(() => {});
             console.warn('[MediaVault] Error deleting media:', err);
         }
     }
@@ -291,10 +292,11 @@ class IndexedMediaVault {
                     store.delete(id);
                 }
                 tx.oncomplete = () => resolve();
-                tx.onerror = () => reject(tx.error);
+                tx.onerror = () => reject(tx.error || new Error('IndexedDB batch delete error'));
+                tx.onabort = () => reject(tx.error || new Error('IndexedDB batch delete aborted'));
             });
         } catch (err) {
-            this.dbPromise = null;
+            await this.closeDB().catch(() => {});
             console.warn('[MediaVault] Error batch deleting media:', err);
         }
     }
@@ -325,7 +327,7 @@ class IndexedMediaVault {
                 cursorReq.onerror = () => resolve({ count: 0, totalBytes: 0 });
             });
         } catch {
-            this.dbPromise = null;
+            await this.closeDB().catch(() => {});
             return { count: 0, totalBytes: 0 };
         }
     }
@@ -340,12 +342,13 @@ class IndexedMediaVault {
             await new Promise<void>((resolve, reject) => {
                 const tx = db.transaction(this.storeName, 'readwrite');
                 const store = tx.objectStore(this.storeName);
-                const req = store.clear();
-                req.onsuccess = () => resolve();
-                req.onerror = () => reject(req.error);
+                store.clear();
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || new Error('IndexedDB clear error'));
+                tx.onabort = () => reject(tx.error || new Error('IndexedDB clear aborted'));
             });
         } catch (err) {
-            this.dbPromise = null;
+            await this.closeDB().catch(() => {});
             console.warn('[MediaVault] Error clearing vault:', err);
         }
     }

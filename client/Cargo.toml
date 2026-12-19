@@ -1,6 +1,6 @@
 [package]
 name = "red_client"
-version = "126.6.0"
+version = "126.6.1"
 edition = "2021"
 authors = ["RED Team"]
 description = "RED command-line client"

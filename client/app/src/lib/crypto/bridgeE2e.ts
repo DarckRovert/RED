@@ -40,7 +40,7 @@ export function cleanBridgeDid(raw: string): string {
 export function isE2eContainer(bytes: Uint8Array): boolean {
     return (
         bytes instanceof Uint8Array &&
-        bytes.length > E2E_HEADER_SIZE + 16 &&
+        bytes.length >= E2E_HEADER_SIZE + 16 &&
         bytes[0] === 0x56 &&
         bytes[1] === 0x53 &&
         bytes[2] === 0x45 &&
@@ -69,11 +69,14 @@ export function getPeerX25519Key(peerDid: string): string | null {
     return peerX25519Keys.get(did) || null;
 }
 
+let localX25519InFlight: Promise<X25519KeyPairHex> | null = null;
+
 export async function getOrCreateLocalX25519KeyPair(): Promise<X25519KeyPairHex> {
     if (localX25519Cache) return localX25519Cache;
+    if (localX25519InFlight) return await localX25519InFlight;
 
-    if (typeof localStorage !== 'undefined') {
-        try {
+    localX25519InFlight = (async () => {
+        if (typeof localStorage !== 'undefined') {
             const raw = localStorage.getItem(LOCAL_X25519_STORAGE_KEY);
             if (raw) {
                 const dec = await DeviceKeyVault.decryptText(raw, `storage:${LOCAL_X25519_STORAGE_KEY}`);
@@ -91,21 +94,25 @@ export async function getOrCreateLocalX25519KeyPair(): Promise<X25519KeyPairHex>
                     return localX25519Cache;
                 }
             }
-        } catch {}
-    }
+        }
 
-    const fresh = generateX25519KeyPair();
-    localX25519Cache = fresh;
-    if (typeof localStorage !== 'undefined') {
-        try {
-            const sealed = await DeviceKeyVault.encryptText(
-                JSON.stringify(fresh),
-                `storage:${LOCAL_X25519_STORAGE_KEY}`
-            );
-            localStorage.setItem(LOCAL_X25519_STORAGE_KEY, sealed);
-        } catch {}
-    }
-    return fresh;
+        const fresh = generateX25519KeyPair();
+        localX25519Cache = fresh;
+        if (typeof localStorage !== 'undefined') {
+            try {
+                const sealed = await DeviceKeyVault.encryptText(
+                    JSON.stringify(fresh),
+                    `storage:${LOCAL_X25519_STORAGE_KEY}`
+                );
+                localStorage.setItem(LOCAL_X25519_STORAGE_KEY, sealed);
+            } catch {}
+        }
+        return fresh;
+    })().finally(() => {
+        localX25519InFlight = null;
+    });
+
+    return await localX25519InFlight;
 }
 
 function getSubtle(): SubtleCrypto {

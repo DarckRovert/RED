@@ -71,7 +71,7 @@ export class RedSDKBridge {
     private storagePrefix: string;
     private unsubscribeMeshRouter: (() => void) | null = null;
     private onTitleChange?: (title: string) => void;
-    private pendingRpcRequests: Map<string, { resolve: (val: any) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }> = new Map();
+    private pendingRpcRequests: Map<string, { targetDid: string; resolve: (val: any) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }> = new Map();
     private rpcChunks: Map<string, { total: number; parts: string[]; ts: number }> = new Map();
     private liveVisionHandler: LiveVisionUIHandler | null = null;
     private audioStream: MediaStream | null = null;
@@ -146,7 +146,8 @@ export class RedSDKBridge {
             void (async () => {
                 try {
                     let rawBytes: Uint8Array = packet.payload;
-                    if (isE2eContainer(rawBytes)) {
+                    const wasE2e = isE2eContainer(rawBytes);
+                    if (wasE2e) {
                         const localX = await getOrCreateLocalX25519KeyPair();
                         rawBytes = await decryptBridgePayload(
                             rawBytes,
@@ -177,14 +178,27 @@ export class RedSDKBridge {
                                 timestamp: parsed.timestamp || packet.timestamp || Date.now(),
                             });
                         } else if (parsed.type === 'APP_RPC_RESP' && parsed.reqId) {
+                            const reqKey = String(parsed.reqId);
+                            const pending = this.pendingRpcRequests.get(reqKey);
+                            const senderNorm = String(packet.sender || '').replace(/^did:red:/i, '').split(':')[0].trim().toLowerCase();
+                            if (pending && pending.targetDid && senderNorm && senderNorm !== pending.targetDid) {
+                                return;
+                            }
+                            if (!wasE2e && senderNorm && getPeerX25519Key(senderNorm)) {
+                                return;
+                            }
                             const resData = parsed.result ?? parsed.payload;
-                            if (resData && typeof resData === 'object' && typeof resData.x25519_pub_hex === 'string') {
+                            if (
+                                resData &&
+                                typeof resData === 'object' &&
+                                typeof resData.x25519_pub_hex === 'string' &&
+                                (wasE2e || !getPeerX25519Key(senderNorm || String(resData.central_did || '')))
+                            ) {
                                 setPeerX25519Key(packet.sender || resData.central_did || '', resData.x25519_pub_hex);
                             }
-                            const pending = this.pendingRpcRequests.get(String(parsed.reqId));
                             if (pending) {
                                 clearTimeout(pending.timer);
-                                this.pendingRpcRequests.delete(String(parsed.reqId));
+                                this.pendingRpcRequests.delete(reqKey);
                                 if (parsed.ok === false) {
                                     pending.reject(new Error(String(parsed.error || 'RPC error')));
                                 } else {
@@ -192,6 +206,15 @@ export class RedSDKBridge {
                                 }
                             }
                         } else if (parsed.type === 'APP_RPC_CHUNK' && parsed.reqId) {
+                            const key = String(parsed.reqId);
+                            const pendingCheck = this.pendingRpcRequests.get(key);
+                            const senderNorm = String(packet.sender || '').replace(/^did:red:/i, '').split(':')[0].trim().toLowerCase();
+                            if (pendingCheck && pendingCheck.targetDid && senderNorm && senderNorm !== pendingCheck.targetDid) {
+                                return;
+                            }
+                            if (!wasE2e && senderNorm && getPeerX25519Key(senderNorm)) {
+                                return;
+                            }
                             const nowMs = Date.now();
                             for (const [ck, cv] of this.rpcChunks.entries()) {
                                 if (nowMs - cv.ts > 60_000) this.rpcChunks.delete(ck);
@@ -200,7 +223,6 @@ export class RedSDKBridge {
                             if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 64) {
                                 return;
                             }
-                            const key = String(parsed.reqId);
                             const entry = this.rpcChunks.get(key) || {
                                 total: totalChunks,
                                 parts: new Array(totalChunks).fill(''),
@@ -217,7 +239,12 @@ export class RedSDKBridge {
                                 try {
                                     const joined = JSON.parse(entry.parts.join(''));
                                     const jRes = joined.result ?? joined.payload ?? joined;
-                                    if (jRes && typeof jRes === 'object' && typeof jRes.x25519_pub_hex === 'string') {
+                                    if (
+                                        jRes &&
+                                        typeof jRes === 'object' &&
+                                        typeof jRes.x25519_pub_hex === 'string' &&
+                                        (wasE2e || !getPeerX25519Key(senderNorm || String(jRes.central_did || '')))
+                                    ) {
                                         setPeerX25519Key(packet.sender || jRes.central_did || '', jRes.x25519_pub_hex);
                                     }
                                     if (pending) {
@@ -252,10 +279,13 @@ export class RedSDKBridge {
         if (!data || data.channel !== 'RED_SDK' || data.type !== 'RED_SDK_REQUEST') {
             return;
         }
-        if (this.iframeWindow && event.source && event.source !== this.iframeWindow) {
+        if (!event.source) {
             return;
         }
-        if (!this.iframeWindow && event.source && typeof (event.source as Window).postMessage === 'function') {
+        if (this.iframeWindow && event.source !== this.iframeWindow) {
+            return;
+        }
+        if (!this.iframeWindow && typeof (event.source as Window).postMessage === 'function') {
             this.iframeWindow = event.source as Window;
         }
 
@@ -325,7 +355,8 @@ export class RedSDKBridge {
                     if (signature.startsWith('ed25519_hmac_sha256:') || signature.startsWith('hmac_sha256:')) {
                         const prefix = signature.startsWith('ed25519_hmac_sha256:') ? 'ed25519_hmac_sha256:' : 'hmac_sha256:';
                         const privateKey = this.getOrCreateSigningKey();
-                        const expectedKey = signerPublicKey ?? publicKey ?? privateKey;
+                        const providedPub = signerPublicKey ?? publicKey;
+                        const expectedKey = (!providedPub || providedPub === this.context.publicKey) ? privateKey : providedPub;
                         const effectiveSignerDid = signerDid || this.context.userDid;
                         const enc = new TextEncoder();
                         const vKey = await crypto.subtle.importKey(
@@ -426,7 +457,8 @@ export class RedSDKBridge {
                         this.rpcChunks.delete(reqId);
                         reject(new Error(`Timeout RPC (${timeoutMs}ms) hacia ${targetDid.slice(0, 12)}`));
                     }, timeoutMs);
-                    this.pendingRpcRequests.set(reqId, { resolve, reject, timer });
+                    const normTargetDid = String(targetDid || '').replace(/^did:red:/i, '').split(':')[0].trim().toLowerCase();
+                    this.pendingRpcRequests.set(reqId, { targetDid: normTargetDid, resolve, reject, timer });
                 });
                 waitPromise.catch(() => {});
 
@@ -464,11 +496,18 @@ export class RedSDKBridge {
 
             case 'mesh.configureRelayTrust': {
                 this.requirePermission('mesh_direct');
+                const isPrivCorp = this.manifest.exportable === false && Boolean(this.manifest.distribution && this.manifest.distribution !== 'public');
+                if (!isPrivCorp) {
+                    throw new Error('mesh.configureRelayTrust está restringido a MiniApps corporativas no exportables.');
+                }
                 const hostDid = String(params?.hostDid || '').trim();
                 const relayUrl = String(params?.relayUrl || '').trim();
                 const x25519PubHex = String(params?.x25519PubHex || '').trim();
                 const trustedDids = Array.isArray(params?.trustedDids) ? params.trustedDids.map(String) : null;
                 if (hostDid && x25519PubHex) {
+                    if (!/^[0-9a-f]{64}$/i.test(x25519PubHex)) {
+                        throw new Error('x25519PubHex inválido (se requieren 64 hex chars).');
+                    }
                     setPeerX25519Key(hostDid, x25519PubHex);
                 }
                 if (hostDid) {
@@ -478,6 +517,18 @@ export class RedSDKBridge {
                     } catch {}
                 }
                 if (relayUrl) {
+                    let parsedRelay: URL;
+                    try {
+                        parsedRelay = new URL(relayUrl);
+                    } catch {
+                        throw new Error('relayUrl inválida.');
+                    }
+                    const okRelay =
+                        parsedRelay.protocol === 'wss:' ||
+                        (parsedRelay.protocol === 'ws:' && ['127.0.0.1', 'localhost', '::1'].includes(parsedRelay.hostname));
+                    if (!okRelay) {
+                        throw new Error('relayUrl debe usar wss:// (o ws:// solo en loopback).');
+                    }
                     try {
                         const { blindRelay } = await import('../mesh/blindRelayTransport');
                         blindRelay.addDynamicRelayEndpoint(relayUrl, true);
@@ -755,28 +806,36 @@ export class RedSDKBridge {
 
             case 'media.saveVaultMedia': {
                 this.requirePermission('storage');
+                const nsPrefix = `miniapp_${this.manifest.id}_`;
                 const idRaw = String(params?.id || '').trim() || `media_${Date.now()}`;
+                const scopedId = idRaw.startsWith(nsPrefix) ? idRaw : `${nsPrefix}${idRaw.replace(/^red_vault:\/\//i, '')}`;
                 const dataUrl = String(params?.dataUrl || '');
                 const mimeType = String(params?.mimeType || 'image/jpeg');
                 if (!dataUrl) throw new Error('dataUrl requerido para saveVaultMedia');
-                const uri = await indexedMediaVault.saveMedia(idRaw, dataUrl, mimeType, { appId: this.manifest.id });
+                const uri = await indexedMediaVault.saveMedia(scopedId, dataUrl, mimeType, { appId: this.manifest.id });
                 const hashHex = bytesToHex(sha256(new TextEncoder().encode(dataUrl)));
-                return { uri, sha256: hashHex, encrypted: true };
+                return { uri, sha256: hashHex, encrypted: uri.startsWith('red_vault://') };
             }
 
             case 'media.getVaultMedia': {
                 this.requirePermission('storage');
+                const nsPrefix = `miniapp_${this.manifest.id}_`;
                 const idOrUri = String(params?.idOrUri || '').trim();
                 if (!idOrUri) return { dataUrl: '' };
-                const dataUrl = await indexedMediaVault.resolveMediaUrl(idOrUri);
+                const bareId = idOrUri.replace(/^red_vault:\/\//i, '');
+                const scopedId = bareId.startsWith(nsPrefix) ? bareId : `${nsPrefix}${bareId}`;
+                const dataUrl = await indexedMediaVault.resolveMediaUrl(`red_vault://${scopedId}`);
                 return { dataUrl: dataUrl || '' };
             }
 
             case 'media.deleteVaultMedia': {
                 this.requirePermission('storage');
+                const nsPrefix = `miniapp_${this.manifest.id}_`;
                 const idOrUri = String(params?.idOrUri || '').trim();
                 if (idOrUri) {
-                    await indexedMediaVault.deleteMedia(idOrUri);
+                    const bareId = idOrUri.replace(/^red_vault:\/\//i, '');
+                    const scopedId = bareId.startsWith(nsPrefix) ? bareId : `${nsPrefix}${bareId}`;
+                    await indexedMediaVault.deleteMedia(scopedId);
                 }
                 return { deleted: true };
             }

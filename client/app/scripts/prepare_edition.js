@@ -109,7 +109,7 @@ function writeCorporateOverlay() {
     const licenseNotice = (manifest.company && manifest.company.licenseType) || 'Licencia Corporativa Interna No Comercializable (Excepción AGPL-3.0)';
 
     const aiCfg = manifest.ai || {};
-    const allowPublicOta = aiCfg.allowPublicOta !== false;
+    const allowPublicOta = aiCfg.allowPublicOta === true;
     const aiSystemPrompt = typeof aiCfg.systemPrompt === 'string' && aiCfg.systemPrompt.trim()
         ? aiCfg.systemPrompt.trim()
         : null;

@@ -131,7 +131,7 @@ async function tryIndexedDbNonExtractableKey(): Promise<CryptoKey | null> {
 
 async function getOrCreateVaultKey(): Promise<CryptoKey> {
     if (cachedAesKeyPromise) return await cachedAesKeyPromise;
-    cachedAesKeyPromise = (async () => {
+    const p = (async () => {
         const nativeKey = await tryNativeAndroidKeystore();
         if (nativeKey) return nativeKey;
 
@@ -147,6 +147,10 @@ async function getOrCreateVaultKey(): Promise<CryptoKey> {
         }
         return memoryFallbackKey;
     })();
+    cachedAesKeyPromise = p.catch((err) => {
+        cachedAesKeyPromise = null;
+        throw err;
+    });
     return await cachedAesKeyPromise;
 }
 
@@ -183,7 +187,7 @@ export class DeviceKeyVault {
         }
         const iv = base64ToBytes(body.slice(0, sep));
         const ct = base64ToBytes(body.slice(sep + 1));
-        if (iv.length !== 12 || ct.length <= 16) {
+        if (iv.length !== 12 || ct.length < 16) {
             throw new Error('Cabecera o etiqueta AES-GCM inválida en REDENC1.');
         }
         const key = await getOrCreateVaultKey();

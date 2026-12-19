@@ -1386,7 +1386,7 @@ class MeshRouter {
                                   (this.peers.size >= 2);
 
     if (!isBroadcast && !isProtocol && (finalPayload.length > 512 || isCriticalStress) && hasMultipleTransports) {
-      return this.sendBonded(canonicalRecipient, finalPayload);
+      return this.sendBonded(canonicalRecipient, finalPayload, packetFlags);
     }
 
     return this.forwardPacket(packet, null);
@@ -1396,7 +1396,7 @@ class MeshRouter {
    * Dispatches a large payload across concurrent network bearers (WiFi/BlindRelay + BLE + LoRa)
    * using 3-of-5 Cauchy Reed-Solomon Erasure Coding (tolera 40% de pérdida total de enlaces).
    */
-  async sendBonded(recipientHash: string, payload: Uint8Array): Promise<'sent' | 'queued' | 'failed'> {
+  async sendBonded(recipientHash: string, payload: Uint8Array, packetFlags = 0): Promise<'sent' | 'queued' | 'failed'> {
     const canonicalRecipient = this.getCanonicalId(recipientHash);
     const packedShards = MultipathBondingEngine.bondAndPack(payload, 3, 2);
 
@@ -1404,13 +1404,13 @@ class MeshRouter {
 
     // Create 5 discrete MeshPackets, each bearing a systematic or parity shard
     const shardPackets = packedShards.map((shardBytes, idx) => {
-      const p = createPacket(this.myIdentityHash, canonicalRecipient, shardBytes);
+      const p = createPacket(this.myIdentityHash, canonicalRecipient, shardBytes, { flags: packetFlags });
       p.nonce = `${baseNonce}_s${idx}`;
       return p;
     });
 
     // Enqueue original unified packet in persistent DTN store-and-forward queue
-    const originalPacket = createPacket(this.myIdentityHash, canonicalRecipient, payload);
+    const originalPacket = createPacket(this.myIdentityHash, canonicalRecipient, payload, { flags: packetFlags });
     originalPacket.nonce = baseNonce;
     dtnStorage.enqueue(originalPacket, 5);
 

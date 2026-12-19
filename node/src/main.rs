@@ -726,7 +726,10 @@ async fn start_node(data_dir: PathBuf, port: u16, bootstrap: Vec<String>) -> any
             warn!("⚠️  RED_PASSWORD not set — HTTP API is accessible without auth (dev mode)");
         }
 
-        let router = build_router(state).layer(axum::middleware::from_fn(auth::auth_middleware));
+        let router = build_router(state.clone()).layer(axum::middleware::from_fn_with_state(
+            state,
+            auth::auth_middleware,
+        ));
 
         let http_host = std::env::var("RED_HTTP_HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
         let http_addr = format!("{}:7333", http_host);
