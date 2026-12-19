@@ -1,5 +1,12 @@
 # Changelog
 
+## [126.6.0] - 2026-12-18
+### Security & Hardening
+- **E2E Container `VSE1` (`bridgeE2e.ts`, `meshRouter.ts`):** Implemented ephemeral `X25519 + HKDF-SHA256 + AES-256-GCM` authenticated end-to-end encryption for bridge RPC payloads binding `senderDid` and `recipientDid` in HKDF info and AEAD associated data; fixed `FLAG_ENCRYPTED` propagation so only genuinely encrypted packets assert the wire flag.
+- **Hardware-Backed Local Key Vault & Media/Storage Encryption (`deviceKeyVault.ts`, `indexedMediaVault.ts`, `RedSDKBridge.ts`):** Added `DeviceKeyVault` backed by Android Keystore (`capacitor-secure-storage-plugin`) on native builds and non-extractable WebCrypto keys in IndexedDB on web (`RED_KEYSTORE_FALLBACK_DB`), encrypting local media vault, `storage.*`, and outbox queues at rest (`REDENC1` AES-256-GCM).
+- **Android Release Hardening & Edition Isolation (`MainActivity.java`, `network_security_config.xml`, `build.gradle`, `check_release_integrity.js`):** Restricted WebView debugging and public log export to `BuildConfig.DEBUG`, enforced `FLAG_SECURE` in restricted editions, disabled global cleartext traffic and `<certificates src="user" />`, separated release keystores without debug fallback, and expanded `check_release_integrity.js --strict` to `49/49` passing checks.
+- **Release Integrity:** Public APK `red-v126.6.0-release.apk` (`SHA-256: 0788997EC168195232A187AA50C87A784848CEBF9F17859892EC21AD267C67BF`) verified `49/49` via `check_release_integrity.js --strict` with zero private-edition leakage.
+
 ## [126.5.3] - 2026-12-13
 ### Fixed & Hardened
 - **Dynamic `mesh.rpc` Timeout & Listener Lifecycle (`RedAppBundleEngine.ts`, `RedSDKBridge.ts`):** Scaled iframe `mesh.rpc` IPC timeout dynamically (`30–120 s`), raised bridge clamp to `90 s`, cleared request timers on response, deferred `media.audioChunk`/`media.visionTurn`/`media.visionClosed` listener cleanup to `.finally()` after flush, mapped `identity.verifySignature` `publicKey` to `signerPublicKey`, and protected `compileBundleToHtml` against regex metacharacters and `$&`/`$$` replacement sequences.

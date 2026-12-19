@@ -1,4 +1,4 @@
-# 📋 Lista de Verificación de Release (Release Checklist) — RED v126.5.3
+# 📋 Lista de Verificación de Release (Release Checklist) — RED v126.6.0
 
 Este documento define el protocolo formal de validación y control de calidad previo a la publicación de cualquier versión de producción de **RED**.
 
@@ -23,12 +23,12 @@ Este documento define el protocolo formal de validación y control de calidad pr
 - [x] **Economía Soberana Off-Grid & Pedagogía:** Publicación de `SOVEREIGN_ECONOMY_MANIFESTO.md`, `MERCHANT_OFFLINE_GUIDE.md` e integración de `SovereignEconomyGuideModal.tsx` in-app.
 
 ### Sincronización de Versión & Documentación
-- [x] Versión **`v126.5.3`** unificada en los archivos maestros (`version.ts`, `build.gradle`, Cargo workspaces, service workers y documentación).
-- [x] `ARCHITECTURE.md` → Sincronizado a v126.5.3 con 7 capas, Vivarium Biocibernético 3D, Hábitat In-Silico, MaleCNS Connectome, Kuramoto Sync y Duress Zeroize.
+- [x] Versión **`v126.6.0`** unificada en los archivos maestros (`version.ts`, `build.gradle`, Cargo workspaces, service workers y documentación).
+- [x] `ARCHITECTURE.md` → Sincronizado a v126.6.0 con 7 capas, Vivarium Biocibernético 3D, Hábitat In-Silico, MaleCNS Connectome, Kuramoto Sync, Duress Zeroize y contenedor E2E `VSE1`.
 - [x] `GOVERNANCE.md` → Sincronizado con reglas de pre-flight build hygiene y SSOT atómico.
-- [x] `CHANGELOG.md` → Entrada de v126.5.3 registrando el endurecimiento de `LiveVisionSessionModal`, `RedSDKBridge.resetSession()` y paridad de cola media outbox.
-- [x] `SHA256SUMS.txt` → Hash `B0B2AE1ACA2E8E001B06F1E627B4241F2A938B35AF9333BAB388FB306A99F76B` para `red-v126.5.3-release.apk` y `red-latest.apk`.
-- [x] **Integridad Canónica:** `node client/app/scripts/check_release_integrity.js --strict` ejecutado con **42/42 checks aprobados (100%)**.
+- [x] `CHANGELOG.md` → Entrada de v126.6.0 registrando E2E `VSE1` (`X25519 + HKDF-SHA256 + AES-256-GCM`), bóveda `DeviceKeyVault` (`REDENC1`) y endurecimiento Android Release.
+- [x] `SHA256SUMS.txt` → Hash `0788997EC168195232A187AA50C87A784848CEBF9F17859892EC21AD267C67BF` para `red-v126.6.0-release.apk` y `red-latest.apk`.
+- [x] **Integridad Canónica:** `node client/app/scripts/check_release_integrity.js --strict` ejecutado con **49/49 checks aprobados (100%)**.
 
 ### Higiene del Repositorio & Soberanía CI/CD
 - [x] **0 errores** de tipos TypeScript en la compilación de producción (`tsc --noEmit`).
@@ -40,17 +40,17 @@ Este documento define el protocolo formal de validación y control de calidad pr
 ## 🚀 2. Día de Lanzamiento (Release Day)
 
 ### Compilación y Firma de Artefactos
-- [x] **APK Android v126.5.3:** `release-assets/red-v126.5.3-release.apk` (66.31 MB / 69,533,976 bytes) — SHA-256: `B0B2AE1ACA2E8E001B06F1E627B4241F2A938B35AF9333BAB388FB306A99F76B`.
-- [x] **Verificación de Sumas de Comprobación:** Checksums SHA-256 publicados en `SHA256SUMS.txt` y `release-assets/RED-v126.5.3.apk.sha256`.
+- [x] **APK Android v126.6.0:** `release-assets/red-v126.6.0-release.apk` — SHA-256: `0788997EC168195232A187AA50C87A784848CEBF9F17859892EC21AD267C67BF`.
+- [x] **Verificación de Sumas de Comprobación:** Checksums SHA-256 publicados en `SHA256SUMS.txt` y `release-assets/RED-v126.6.0.apk.sha256`.
 - [x] **Validación en Hardware Real:** Instalación y smoke test verificados en Motorola Moto G22 (`ZT322B386P`) y Lenovo Tab (`HA2CHKZ2`) con `FATAL_COUNT=0` en Logcat.
 
 ### Etiquetado y Despliegue Git
 - [x] Tag y Release oficial publicados en GitHub:
   ```bash
-  gh release create v126.5.3 release-assets/red-v126.5.3-release.apk release-assets/RED-v126.5.3.apk.sha256 SHA256SUMS.txt --title "RED v126.5.3" --notes-file release_notes_v126.5.3.md --latest
+  gh release create v126.6.0 release-assets/red-v126.6.0-release.apk release-assets/RED-v126.6.0.apk.sha256 SHA256SUMS.txt --title "RED v126.6.0" --notes-file release_notes_v126.6.0.md --latest
   ```
 - [x] Validar que GitHub Pages ([darckrovert.github.io/RED/](https://darckrovert.github.io/RED/)) responda HTTP 200.
-- [x] Publicar assets y notas de release en GitHub Releases v126.5.3 ([Releases v126.5.3](https://github.com/DarckRovert/RED/releases/tag/v126.5.3)).
+- [x] Publicar assets y notas de release en GitHub Releases v126.6.0 ([Releases v126.6.0](https://github.com/DarckRovert/RED/releases/tag/v126.6.0)).
 
 ---
 
