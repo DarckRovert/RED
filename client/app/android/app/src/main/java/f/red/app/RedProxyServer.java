@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * RedProxyServer — Servidor Proxy Local Soberano en Android (v126.6.1)
+ * RedProxyServer — Servidor Proxy Local Soberano en Android (v126.6.3)
  *
  * Provee un proxy HTTP/HTTPS multi-hilo real en 127.0.0.1:8088.
  * Permite que el sistema Android (vía APN o proxy Wi-Fi) o navegadores locales
@@ -167,17 +167,24 @@ public class RedProxyServer {
                         long connId = connectionIdGen.incrementAndGet();
                         activeSockets.put(connId, clientSocket);
 
-                        workerPool.submit(() -> {
-                            try {
-                                handleClient(clientSocket);
-                            } catch (Exception e) {
-                                Log.d(TAG, "Conexión proxy #" + connId + " finalizada: " + e.getMessage());
-                            } finally {
-                                activeSockets.remove(connId);
-                                activeConnections.decrementAndGet();
-                                closeQuietly(clientSocket);
-                            }
-                        });
+                        try {
+                            workerPool.submit(() -> {
+                                try {
+                                    handleClient(clientSocket);
+                                } catch (Exception e) {
+                                    Log.d(TAG, "Conexión proxy #" + connId + " finalizada: " + e.getMessage());
+                                } finally {
+                                    activeSockets.remove(connId);
+                                    activeConnections.decrementAndGet();
+                                    closeQuietly(clientSocket);
+                                }
+                            });
+                        } catch (java.util.concurrent.RejectedExecutionException rej) {
+                            activeSockets.remove(connId);
+                            activeConnections.decrementAndGet();
+                            closeQuietly(clientSocket);
+                            Log.w(TAG, "Proxy workerPool saturado, rechazando conexión #" + connId);
+                        }
                     } catch (Exception e) {
                         if (!isRunning.get()) break;
                         Log.w(TAG, "Excepción en accept de proxy: " + e.getMessage());
@@ -315,12 +322,26 @@ public class RedProxyServer {
     }
 
     private boolean isBlockedTarget(InetAddress addr) {
-        return addr == null
+        if (addr == null
                 || addr.isLoopbackAddress()
                 || addr.isAnyLocalAddress()
                 || addr.isLinkLocalAddress()
                 || addr.isSiteLocalAddress()
-                || addr.isMulticastAddress();
+                || addr.isMulticastAddress()) {
+            return true;
+        }
+        byte[] raw = addr.getAddress();
+        if (raw.length == 4) {
+            int b0 = raw[0] & 0xFF;
+            int b1 = raw[1] & 0xFF;
+            // CGNAT 100.64.0.0/10
+            if (b0 == 100 && b1 >= 64 && b1 <= 127) return true;
+        } else if (raw.length == 16) {
+            int b0 = raw[0] & 0xFF;
+            // IPv6 ULA fc00::/7
+            if ((b0 & 0xFE) == 0xFC) return true;
+        }
+        return false;
     }
 
     private String escapeHtml(String s) {
@@ -428,12 +449,24 @@ public class RedProxyServer {
         String host = target;
         int port = 443;
 
-        int colonIdx = target.indexOf(':');
-        if (colonIdx != -1) {
-            host = target.substring(0, colonIdx);
-            try {
-                port = Integer.parseInt(target.substring(colonIdx + 1));
-            } catch (Exception ignored) {}
+        if (target.startsWith("[")) {
+            int endBracket = target.indexOf(']');
+            if (endBracket != -1) {
+                host = target.substring(1, endBracket);
+                if (endBracket + 1 < target.length() && target.charAt(endBracket + 1) == ':') {
+                    try {
+                        port = Integer.parseInt(target.substring(endBracket + 2));
+                    } catch (Exception ignored) {}
+                }
+            }
+        } else {
+            int colonIdx = target.lastIndexOf(':');
+            if (colonIdx != -1) {
+                host = target.substring(0, colonIdx);
+                try {
+                    port = Integer.parseInt(target.substring(colonIdx + 1));
+                } catch (Exception ignored) {}
+            }
         }
 
         // Drenar cabeceras adicionales del CONNECT hasta línea vacía
@@ -445,6 +478,7 @@ public class RedProxyServer {
         } catch (Exception ignored) {}
 
         Socket remoteSocket = null;
+        boolean responseStarted = false;
         try {
             // Estrategia 1: Conexión directa mediante resolución DNS resiliente (bloqueando loopback/LAN)
             InetAddress targetAddr = resolveHostResilient(host);
@@ -487,8 +521,12 @@ public class RedProxyServer {
                 if (candidateIp != null && !candidateIp.isEmpty()) {
                     Log.i(TAG, "⚡ Enrutando CONNECT " + host + ":" + port + " vía Egress Gateway [" + candidateIp + "] con SNI [" + activeSniHost + "]");
                     try {
+                        InetAddress candidateAddr = InetAddress.getByName(candidateIp);
+                        if (isBlockedTarget(candidateAddr)) {
+                            throw new IOException("Zero-Rating target blocked (private/local)");
+                        }
                         remoteSocket = new Socket();
-                        remoteSocket.connect(new InetSocketAddress(InetAddress.getByName(candidateIp), port), 6000);
+                        remoteSocket.connect(new InetSocketAddress(candidateAddr, port), 6000);
                         remoteSocket.setKeepAlive(true);
                         remoteSocket.setSoTimeout(60000);
                     } catch (Exception zrErr) {
@@ -651,6 +689,7 @@ public class RedProxyServer {
         }
 
         Socket remoteSocket = null;
+        boolean responseStarted = false;
         try {
             // Estrategia 1: Conexión directa (bloqueando loopback/LAN)
             InetAddress targetAddr = resolveHostResilient(host);
@@ -688,8 +727,12 @@ public class RedProxyServer {
 
                 if (candidateIp != null && !candidateIp.isEmpty()) {
                     try {
+                        InetAddress candidateAddr = InetAddress.getByName(candidateIp);
+                        if (isBlockedTarget(candidateAddr)) {
+                            throw new IOException("Zero-Rating target blocked (private/local)");
+                        }
                         remoteSocket = new Socket();
-                        remoteSocket.connect(new InetSocketAddress(InetAddress.getByName(candidateIp), port), 6000);
+                        remoteSocket.connect(new InetSocketAddress(candidateAddr, port), 6000);
                         remoteSocket.setSoTimeout(25000);
                         Log.i(TAG, "⚡ HTTP " + method + " " + host + path + " fronted vía [" + candidateIp + "]");
                     } catch (Exception ignored) {
@@ -752,7 +795,7 @@ public class RedProxyServer {
                     remoteOut.write(("Host: " + activeSniHost + "\r\n").getBytes());
                     remoteOut.write(("X-Forwarded-Host: " + host + "\r\n").getBytes());
                     remoteOut.write(("X-RED-Destination-URI: " + uri + "\r\n").getBytes());
-                    remoteOut.write(("X-RED-ZeroRating-Tunnel: v126.6.2\r\n").getBytes());
+                    remoteOut.write(("X-RED-ZeroRating-Tunnel: v126.6.3\r\n").getBytes());
                     bytesUploaded.addAndGet(("Host: " + activeSniHost + "\r\n").length());
                     hostInjected = true;
                     continue;
@@ -801,13 +844,14 @@ public class RedProxyServer {
             byte[] buf = new byte[8192];
             int read;
             while ((read = remoteIn.read(buf)) != -1) {
+                responseStarted = true;
                 clientOut.write(buf, 0, read);
                 bytesDownloaded.addAndGet(read);
             }
             clientOut.flush();
 
         } catch (SocketTimeoutException ste) {
-            if (bytesDownloaded.get() == 0) {
+            if (!responseStarted) {
                 try {
                     byte[] err = "HTTP/1.1 504 Gateway Timeout\r\nContent-Type: text/plain\r\n\r\nRED Proxy Gateway Timeout\r\n".getBytes();
                     clientOut.write(err);
@@ -815,7 +859,7 @@ public class RedProxyServer {
                 } catch (Exception ignored) {}
             }
         } catch (Exception e) {
-            if (bytesDownloaded.get() == 0) {
+            if (!responseStarted) {
                 try {
                     byte[] err = ("HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\n\r\nRED Proxy Gateway Error: " + e.getMessage()).getBytes();
                     clientOut.write(err);

@@ -107,6 +107,8 @@ pub struct BlindRelayState {
     mailbox_path: Option<PathBuf>,
     /// Last mailbox disk persist epoch millis (debounce)
     last_persist_ms: Arc<AtomicU64>,
+    /// Serializes disk persistence writes to prevent temp file collisions
+    persist_lock: Arc<tokio::sync::Mutex<()>>,
     /// HTTP client for waking sleeping peers (no redirects)
     http_client: reqwest::Client,
     /// Metrics
@@ -126,6 +128,7 @@ const MAILBOX_MAX_PEERS: usize = 4096;
 const PUSH_ENDPOINTS_MAX: usize = 4096;
 const MAILBOX_PERSIST_DEBOUNCE_MS: u64 = 2000;
 static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_PERSIST_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn current_epoch_ms() -> u64 {
     SystemTime::now()
@@ -189,6 +192,7 @@ impl BlindRelayState {
             offline_mailbox: Arc::new(RwLock::new(loaded_mailbox)),
             mailbox_path,
             last_persist_ms: Arc::new(AtomicU64::new(0)),
+            persist_lock: Arc::new(tokio::sync::Mutex::new(())),
             http_client,
             active_peers_count: Arc::new(AtomicUsize::new(0)),
             total_messages: Arc::new(AtomicU64::new(0)),
@@ -210,11 +214,14 @@ impl BlindRelayState {
             return;
         }
         self.last_persist_ms.store(now_ms, Ordering::Relaxed);
+        let _persist_guard = self.persist_lock.lock().await;
         let snapshot = {
             let guard = self.offline_mailbox.read().await;
             guard.clone()
         };
         let path_clone = path.clone();
+        let seq = NEXT_PERSIST_SEQ.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
         let _ = tokio::task::spawn_blocking(move || {
             if let Some(parent) = path_clone.parent() {
                 if !parent.as_os_str().is_empty() {
@@ -222,7 +229,7 @@ impl BlindRelayState {
                 }
             }
             if let Ok(json) = serde_json::to_string(&snapshot) {
-                let tmp = path_clone.with_extension("json.tmp");
+                let tmp = path_clone.with_extension(format!("json.{}.{}.tmp", pid, seq));
                 if std::fs::write(&tmp, json).is_ok() {
                     let _ = std::fs::rename(&tmp, &path_clone);
                 }
@@ -254,7 +261,12 @@ impl BlindRelayState {
         conn_id: u64,
     ) -> bool {
         let clean = Self::clean_id(peer_id);
-        if clean.is_empty() || clean.len() > 128 {
+        if clean.len() < 8
+            || clean.len() > 128
+            || !clean
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
             return false;
         }
 
@@ -294,7 +306,7 @@ impl BlindRelayState {
             }
         }
 
-        // Drain any pending envelopes from offline mailbox
+        // Drain any pending envelopes from offline mailbox without losing undeliverable items
         let pending = {
             let mut mailbox_lock = self.offline_mailbox.write().await;
             mailbox_lock.remove(&clean)
@@ -303,6 +315,7 @@ impl BlindRelayState {
         if let Some(queue) = pending {
             let now_s = current_epoch_secs();
             let mut delivered = 0;
+            let mut retry_queue: Vec<(RelayMessage, u64)> = Vec::new();
             for (msg, queued_at) in queue {
                 if now_s.saturating_sub(queued_at) <= MAILBOX_TTL_SECS {
                     if let Ok(json) = serde_json::to_string(&msg) {
@@ -311,9 +324,22 @@ impl BlindRelayState {
                             self.total_messages.fetch_add(1, Ordering::Relaxed);
                             self.total_bytes.fetch_add(bytes_len, Ordering::Relaxed);
                             delivered += 1;
+                        } else {
+                            retry_queue.push((msg, queued_at));
                         }
                     }
                 }
+            }
+            if !retry_queue.is_empty() {
+                let mut mailbox_lock = self.offline_mailbox.write().await;
+                let entry = mailbox_lock.entry(clean.clone()).or_default();
+                let mut merged = retry_queue;
+                merged.extend(entry.drain(..));
+                if merged.len() > MAILBOX_MAX_PER_PEER {
+                    let drop_n = merged.len() - MAILBOX_MAX_PER_PEER;
+                    merged.drain(..drop_n);
+                }
+                *entry = merged;
             }
             if delivered > 0 {
                 info!(
@@ -634,6 +660,8 @@ pub async fn handle_relay_socket(socket: WebSocket, state: BlindRelayState) {
                                 ..
                             } => {
                                 let clean = BlindRelayState::clean_id(&peer_id);
+                                // Record id before registration awaits so teardown always cleans up if send_task exits early
+                                let prev_slot_id = registered_id_recv.lock().await.replace(clean.clone());
                                 if state_clone
                                     .register_peer_with_conn(&clean, push_endpoint, tx.clone(), conn_id)
                                     .await
@@ -644,7 +672,6 @@ pub async fn handle_relay_socket(socket: WebSocket, state: BlindRelayState) {
                                             state_clone.unregister_peer_conn(&prev, conn_id).await;
                                         }
                                     }
-                                    *registered_id_recv.lock().await = Some(clean.clone());
                                     let ack = RelayMessage::Ack {
                                         status: "registered".to_string(),
                                         target: Some(clean),
@@ -654,6 +681,7 @@ pub async fn handle_relay_socket(socket: WebSocket, state: BlindRelayState) {
                                         let _ = tx.send(WsMessage::Text(ack_json)).await;
                                     }
                                 } else {
+                                    *registered_id_recv.lock().await = prev_slot_id;
                                     let err_ack = RelayMessage::Ack {
                                         status: "error".to_string(),
                                         target: Some(clean),

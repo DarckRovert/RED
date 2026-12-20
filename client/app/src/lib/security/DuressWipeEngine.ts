@@ -114,6 +114,16 @@ export class DuressWipeEngine {
             );
         } catch {}
 
+        // 0. Purga en el núcleo Rust / Sled DB ANTES de destruir tokens de sesión y credenciales locales
+        if (typeof window !== 'undefined') {
+            try {
+                await Promise.race([
+                    RedAPI.panicWipe(),
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('panicWipe timeout')), 3000)),
+                ]);
+            } catch {}
+        }
+
         // 1. Sobrescritura de claves en localStorage con ruido aleatorio CSPRNG
         if (typeof window !== 'undefined') {
             try {
@@ -209,10 +219,13 @@ export class DuressWipeEngine {
                 }
             } catch {}
 
-            // 4. Purga en el núcleo Rust / Sled DB
-            try {
-                await RedAPI.panicWipe();
-            } catch {}
+            // 4. Purga nativa en plataforma móvil completada; mantener sincronización decoy si aplica
+            if (preserveDecoy) {
+                try {
+                    const { useRedStore } = await import('../../store/useRedStore');
+                    useRedStore.getState().enableDecoyVault();
+                } catch {}
+            }
 
             // 5. Recarga o mantenimiento en modo señuelo
             if (!preserveDecoy) {

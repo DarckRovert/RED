@@ -8,6 +8,7 @@ import {
     getAmberAlerts,
     createAmberAlert,
     resolveAmberAlert,
+    signAmberPayload,
     RedAPI,
 } from "../lib/api";
 import { useTranslation } from "../lib/i18n/i18nEngine";
@@ -39,24 +40,11 @@ interface AmberAdminPanelProps {
 
 type PanelView = "list" | "create";
 
-async function signAuthorityPayload(authorityId: string, payload: string): Promise<string> {
-    try {
-        if (typeof window !== 'undefined' && window.crypto?.subtle) {
-            const enc = new TextEncoder();
-            const msgBytes = enc.encode(`RED_AMBER_AUTH:${authorityId}:${payload}`);
-            const digest = await window.crypto.subtle.digest("SHA-256", msgBytes);
-            const hex = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
-            return `ed25519_sig_${hex}`;
-        }
-    } catch {}
-    return `ed25519_sig_${authorityId.substring(0, 16)}`;
-}
-
 export default function AmberAdminPanel({ onClose, localNodeId }: AmberAdminPanelProps) {
     const { t } = useTranslation();
     const { goBack, identity } = useRedStore();
     const handleClose = onClose || goBack;
-    const nodeId = localNodeId || identity?.identity_hash || "node-local";
+    const nodeId = localNodeId || identity?.verifying_key || identity?.identity_hash || "node-local";
     const [view, setView] = useState<PanelView>("list");
     const [alerts, setAlerts] = useState<AmberAlert[]>([]);
     const [loading, setLoading] = useState(true);
@@ -186,33 +174,37 @@ export default function AmberAdminPanel({ onClose, localNodeId }: AmberAdminPane
         }
 
         try {
-            const payloadSummary = `${form.name.trim()}:${form.age}:${form.description.trim()}:${lat ?? 'null'}:${lon ?? 'null'}`;
-            const realSignature = await signAuthorityPayload(nodeId, payloadSummary);
+            const safeName = form.name.trim();
+            const safeAge = Number(form.age);
+            const safeDesc = form.description.trim();
+            const authorityPk = (identity?.verifying_key || nodeId).trim();
+            const canonicalCreate = `AMBER_CREATE:${authorityPk}:${safeName}:${safeAge}:${safeDesc}`;
+            const signed = await signAmberPayload(canonicalCreate);
 
             await createAmberAlert({
-                name: form.name.trim(),
-                age: Number(form.age),
-                description: form.description.trim(),
+                name: safeName,
+                age: safeAge,
+                description: safeDesc,
                 photo_b64: form.photo_b64,
                 last_seen_lat: lat,
                 last_seen_lon: lon,
                 last_seen_location: form.last_seen_location?.trim() || undefined,
                 contact_info: form.contact_info?.trim() || undefined,
-                authority_node_id: nodeId,
-                authority_signature: realSignature,
+                authority_node_id: signed.authority_node_id,
+                authority_signature: signed.authority_signature,
                 ttl_secs: form.ttl_secs || 72 * 3600,
             } as any);
 
             TacticalAudioEngine.playEmergencyAlarm();
             toast.success("🚨 Alerta AMBER emitida y propagada en la malla");
             setView("list");
-            setForm({ authority_node_id: nodeId, authority_signature: nodeId, ttl_secs: 72 * 3600 });
+            setForm({ authority_node_id: signed.authority_node_id, authority_signature: "", ttl_secs: 72 * 3600 });
 
             setPhotoPreview(null);
             fetchAlerts();
-        } catch {
+        } catch (err: any) {
             TacticalAudioEngine.playWarning();
-            toast.error("Error al emitir la alerta AMBER");
+            toast.error(`Error al emitir la alerta AMBER: ${err?.message || "no autorizado"}`);
         } finally {
             setSubmitting(false);
         }
@@ -230,19 +222,21 @@ export default function AmberAdminPanel({ onClose, localNodeId }: AmberAdminPane
         setConfirmAlertId(null);
         TacticalAudioEngine.playTap();
         try {
-            const resolveSig = await signAuthorityPayload(nodeId, `RESOLVE:${alertId}`);
+            const authorityPk = (identity?.verifying_key || nodeId).trim();
+            const canonicalResolve = `AMBER_RESOLVE:${alertId.trim()}:${authorityPk}`;
+            const signed = await signAmberPayload(canonicalResolve);
             await resolveAmberAlert(alertId, {
-                authority_node_id: nodeId,
-                authority_signature: resolveSig,
+                authority_node_id: signed.authority_node_id,
+                authority_signature: signed.authority_signature,
                 resolution_notes: resolutionNotes.trim() || undefined,
             });
             TacticalAudioEngine.playRogerBeep();
             toast.success("✅ Alerta marcada como resuelta");
             setResolutionNotes("");
             fetchAlerts();
-        } catch {
+        } catch (err: any) {
             TacticalAudioEngine.playWarning();
-            toast.error("Error al resolver la alerta");
+            toast.error(`Error al resolver la alerta: ${err?.message || "no autorizado"}`);
         }
     };
 

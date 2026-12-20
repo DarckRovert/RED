@@ -309,7 +309,7 @@ async fn start_node(data_dir: PathBuf, port: u16, bootstrap: Vec<String>) -> any
     // Initialize consensus
     let consensus = Arc::new(red_blockchain::consensus::Consensus::new());
     // For now, we are always a validator if we have an identity (Phase 3 Sim)
-    consensus.register_validator(*identity.public_key().as_bytes(), 1_000_000_000_000)?;
+    consensus.register_validator(identity.verifying_key(), 1_000_000_000_000)?;
 
     let chain = Arc::new(chain);
 
@@ -334,19 +334,18 @@ async fn start_node(data_dir: PathBuf, port: u16, bootstrap: Vec<String>) -> any
         info!("Dead Man's Switch task started.");
         loop {
             tokio::time::sleep(Duration::from_secs(3600)).await; // Check hourly
-            let (is_active, days_limit) = {
+            let (is_active, hours_limit) = {
                 let s = storage_dms.lock().await;
-                // These would be set via the SecurityPanel UI in a real app
                 let active = s
-                    .get_config("dead_man_switch_enabled")
+                    .get_config("dms_enabled")
                     .unwrap_or_else(|| "false".to_string())
                     == "true";
-                let days = s
-                    .get_config("dead_man_switch_days")
-                    .unwrap_or_else(|| "7".to_string())
+                let hours = s
+                    .get_config("dms_trigger_hours")
+                    .unwrap_or_else(|| "168".to_string())
                     .parse::<u64>()
-                    .unwrap_or(7);
-                (active, days)
+                    .unwrap_or(168);
+                (active, hours)
             };
 
             if is_active {
@@ -361,7 +360,7 @@ async fn start_node(data_dir: PathBuf, port: u16, bootstrap: Vec<String>) -> any
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs();
-                if now > last_activity + (days_limit * 24 * 3600) {
+                if last_activity > 0 && now > last_activity.saturating_add(hours_limit.saturating_mul(3600)) {
                     warn!("🔴 DEAD MAN'S SWITCH TRIGGERED. INACTIVITY LIMIT EXCEEDED.");
                     let _ = std::fs::remove_dir_all(&data_dir_dms);
                     std::process::exit(1);
@@ -435,12 +434,12 @@ async fn start_node(data_dir: PathBuf, port: u16, bootstrap: Vec<String>) -> any
             warn!("⚠️  Guardian IA APAGADO (GUARDIAN_MODE=off)");
         }
 
-        // v19.0: Inicializar AmberStore
-        let identity_hash = {
+        // v19.0: Inicializar AmberStore con la clave pública Ed25519 (verifying_key hex)
+        let amber_verifying_key = {
             let n = http_node.lock().await;
-            n.identity_hash().to_hex()
+            hex::encode(n.verifying_key())
         };
-        amber_authority::initialize_authorities(&identity_hash);
+        amber_authority::initialize_authorities(&amber_verifying_key);
         let amber_store = match amber::AmberStore::open(&data_dir_amber) {
             Ok(store) => {
                 info!("🟠 Sistema AMBER-RED inicializado");

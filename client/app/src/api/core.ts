@@ -193,8 +193,23 @@ export async function fetchWithFallback<T>(
         if (res.ok) {
             return await res.json();
         }
+        // Fail closed on client/authorization/validation errors instead of simulating local success
+        if ([400, 401, 403, 404, 409, 422].includes(res.status)) {
+            let serverMsg = `HTTP ${res.status}`;
+            try {
+                const errJson = await res.json();
+                serverMsg = errJson?.error || errJson?.detail || errJson?.message || serverMsg;
+            } catch {}
+            throw new Error(String(serverMsg));
+        }
         console.warn(`[RED:node] ${path} → HTTP ${res.status}`);
     } catch (e) {
+        if (e instanceof Error && !/fetch|network|timeout|abort/i.test(e.message) && fallbackFn) {
+            // Re-throw authoritative 4xx errors constructed above
+            if (!e.message.startsWith('[RED API Fallback]')) {
+                throw e;
+            }
+        }
         console.warn(`[RED:node] ${path} → sin respuesta (${(e as Error)?.message ?? 'timeout'}). Usando engine local.`);
     }
 

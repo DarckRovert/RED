@@ -29,7 +29,7 @@ console.log('📷 INICIANDO SUITE DE PRUEBAS: WEB COMPANION SCANNER RESILIENCE')
 console.log('================================================================================\n');
 
 const modalPath = path.join(__dirname, '..', 'src', 'components', 'WebCompanionLinkModal.tsx');
-const content = fs.readFileSync(modalPath, 'utf8');
+const content = fs.readFileSync(modalPath, 'utf8').replace(/\r\n/g, '\n');
 
 runTest('1. Control de intención: Declaración y uso de shouldScanRef', () => {
     assert(content.includes('const shouldScanRef = useRef(false)'), 'Debe declarar shouldScanRef');
@@ -50,7 +50,11 @@ runTest('3. Verificación de cancelación en etapas asíncronas de startNativeSc
     const afterScanMatch = content.includes('const result = await BarcodeScanner.startScan();\n                if (!shouldScanRef.current)');
     
     assert(afterPermMatch || content.includes('if (!shouldScanRef.current) {\n                    await stopCamera();\n                    return;\n                }'), 'Debe abortar tras checkPermission si se cerró el modal');
-    assert(content.includes('if (shouldScanRef.current) {\n                setMode("manual");\n            }'), 'No debe alterar modo si el modal fue cancelado');
+    assert(
+        content.includes('if (shouldScanRef.current) {\n                setMode("manual");\n            }') ||
+        content.includes('const wasActive = shouldScanRef.current;\n            await stopCamera();\n            if (wasActive) {\n                setMode("manual");\n            }'),
+        'No debe alterar modo si el modal fue cancelado'
+    );
 });
 
 runTest('4. Limpieza garantizada en el desmontaje global del componente', () => {

@@ -204,6 +204,7 @@ pub struct IdentityResponse {
     pub identity_hash: String,
     pub short_id: String,
     pub public_key: String,
+    pub verifying_key: String,
     pub nickname: Option<String>,
 }
 
@@ -735,6 +736,7 @@ pub fn build_router(state: ApiState) -> Router {
         .route("/relay/health", get(handle_api_relay_health))
         .route("/api/network/lan-endpoints", get(handle_lan_endpoints))
         // ── v19.0: Sistema Alerta AMBER-RED ─────────────────────────────────
+        .route("/api/amber/sign", post(handle_sign_amber_payload))
         .route("/api/amber/alert", post(handle_create_amber_alert))
         .route("/api/amber/alerts", get(handle_list_amber_alerts))
         .route("/api/amber/alerts/:id", get(handle_get_amber_alert))
@@ -804,10 +806,6 @@ pub fn build_router(state: ApiState) -> Router {
         .route("/credits", get(serve_credits))
         .with_state(state.clone())
         .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024))
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            verify_session_token,
-        ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::auth::auth_middleware,
@@ -892,12 +890,11 @@ async fn handle_download_apk() -> impl IntoResponse {
         "../client/app/android/app/build/outputs/apk/debug/app-debug.apk",
         "app-debug.apk",
         "red-mesh.apk",
-        "/sdcard/Download/app-debug.apk",
     ];
 
     let mut found_bytes: Option<Vec<u8>> = None;
     for path in candidate_paths {
-        if let Ok(bytes) = std::fs::read(path) {
+        if let Ok(bytes) = tokio::fs::read(path).await {
             found_bytes = Some(bytes);
             break;
         }
@@ -943,11 +940,13 @@ async fn handle_identity(State(state): State<ApiState>) -> impl IntoResponse {
     let node = state.node.lock().await;
     let hash = node.identity_hash();
     let pub_key = node.public_key().to_hex();
+    let verifying_key = hex::encode(node.verifying_key());
     let nickname = node.get_profile().await.map(|p| p.display_name);
     Json(IdentityResponse {
         identity_hash: hash.to_hex(),
         short_id: hash.short(),
         public_key: pub_key,
+        verifying_key,
         nickname,
     })
 }
@@ -3387,12 +3386,19 @@ async fn handle_red_tunnel(headers: HeaderMap, body: axum::body::Bytes) -> impl 
                 return err_resp;
             }
         };
-        let client = reqwest::Client::builder()
+        let client = match reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .resolve_to_addrs(&host, &addrs)
             .timeout(std::time::Duration::from_secs(10))
             .build()
-            .unwrap_or_default();
+        {
+            Ok(c) => c,
+            Err(e) => {
+                let mut err_resp = Response::new(Body::from(format!("HTTP client error: {}", e)));
+                *err_resp.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
+                return err_resp;
+            }
+        };
 
         match client.get(&target_url).send().await {
             Ok(resp) => {
@@ -3472,12 +3478,24 @@ async fn handle_cybertunnel_proxy(Json(req): Json<CyberTunnelProxyRequest>) -> i
                 .into_response();
         }
     };
-    let client = reqwest::Client::builder()
+    let client = match reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .resolve_to_addrs(&host, &addrs)
         .timeout(std::time::Duration::from_secs(12))
         .build()
-        .unwrap_or_default();
+    {
+        Ok(c) => c,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "error": format!("HTTP client error: {}", e)
+                })),
+            )
+                .into_response();
+        }
+    };
 
     let method = req.method.as_deref().unwrap_or("GET").to_uppercase();
     let mut req_builder = match method.as_str() {
@@ -4172,6 +4190,39 @@ async fn handle_lan_endpoints() -> impl IntoResponse {
 }
 
 // ─── v19.0: Handlers Alerta AMBER-RED ────────────────────────────────────────
+
+#[derive(Deserialize)]
+struct SignAmberRequest {
+    payload: String,
+}
+
+/// POST /api/amber/sign — Firma un payload AMBER canónico con la clave Ed25519 local
+async fn handle_sign_amber_payload(
+    State(state): State<ApiState>,
+    Json(req): Json<SignAmberRequest>,
+) -> impl IntoResponse {
+    let payload = req.payload.trim();
+    if !payload.starts_with("AMBER_CREATE:") && !payload.starts_with("AMBER_RESOLVE:") {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "Payload inválido: solo se permite firmar AMBER_CREATE: o AMBER_RESOLVE:"
+            })),
+        )
+            .into_response();
+    }
+    let node = state.node.lock().await;
+    let verifying_key = hex::encode(node.verifying_key());
+    let sig = node.sign_message(payload.as_bytes());
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "authority_node_id": verifying_key,
+            "authority_signature": hex::encode(sig),
+        })),
+    )
+        .into_response()
+}
 
 /// POST /api/amber/alert — Crear nueva alerta AMBER (requiere autoridad)
 async fn handle_create_amber_alert(

@@ -238,22 +238,56 @@ function renderItems(filter = '') {
         return;
     }
 
-    const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     filtered.forEach(item => {
         const card = document.createElement('div');
         card.className = 'item-card';
-        card.innerHTML = \`
-            <div class="item-top">
-                <span class="item-badge">\${esc(String(item.category || '').toUpperCase())}</span>
-                <div class="item-title">\${esc(item.title)}</div>
-                <div class="item-desc">\${esc(item.desc)}</div>
-                <div class="item-merchant">Vendedor: \${esc(item.merchantName)}</div>
-            </div>
-            <div class="item-bottom">
-                <div class="item-price">$\${Number(item.price || 0).toFixed(2)} <span style="font-size:10px; color:#94a3b8;">USD</span></div>
-                <button class="btn-buy" onclick="buyItem('\${esc(item.id)}')">🛒 Pagar</button>
-            </div>
-        \`;
+
+        const top = document.createElement('div');
+        top.className = 'item-top';
+
+        const badge = document.createElement('span');
+        badge.className = 'item-badge';
+        badge.textContent = String(item.category || '').toUpperCase();
+
+        const title = document.createElement('div');
+        title.className = 'item-title';
+        title.textContent = String(item.title || '');
+
+        const desc = document.createElement('div');
+        desc.className = 'item-desc';
+        desc.textContent = String(item.desc || '');
+
+        const merchant = document.createElement('div');
+        merchant.className = 'item-merchant';
+        merchant.textContent = 'Vendedor: ' + String(item.merchantName || '');
+
+        top.appendChild(badge);
+        top.appendChild(title);
+        top.appendChild(desc);
+        top.appendChild(merchant);
+
+        const bottom = document.createElement('div');
+        bottom.className = 'item-bottom';
+
+        const price = document.createElement('div');
+        price.className = 'item-price';
+        price.textContent = '$' + Number(item.price || 0).toFixed(2) + ' ';
+        const curr = document.createElement('span');
+        curr.style.fontSize = '10px';
+        curr.style.color = '#94a3b8';
+        curr.textContent = 'USD';
+        price.appendChild(curr);
+
+        const btn = document.createElement('button');
+        btn.className = 'btn-buy';
+        btn.textContent = '🛒 Pagar';
+        btn.addEventListener('click', () => buyItem(String(item.id || '')));
+
+        bottom.appendChild(price);
+        bottom.appendChild(btn);
+
+        card.appendChild(top);
+        card.appendChild(bottom);
         grid.appendChild(card);
     });
 }
@@ -350,16 +384,39 @@ async function renderOrders() {
     try {
         const orders = await window.RedSDK.storage.getItem('bazaar_orders') || [];
         if (orders.length === 0) {
-            list.innerHTML = '<p style="color:#64748b; font-size:12px;">Aún no has realizado compras en el Bazaar.</p>';
+            list.textContent = '';
+            const empty = document.createElement('p');
+            empty.style.color = '#64748b';
+            empty.style.fontSize = '12px';
+            empty.textContent = 'Aún no has realizado compras en el Bazaar.';
+            list.appendChild(empty);
             return;
         }
-        list.innerHTML = orders.map(o => \`
-            <div class="receipt-item">
-                <div style="font-weight:700; color:#f8fafc;">\${o.productTitle} — $\${o.amount} \${o.currency}</div>
-                <div style="color:#38bdf8; font-size:11px;">Riel: \${o.rail.toUpperCase()} | TX: \${o.transactionId}</div>
-                <div style="color:#64748b; font-size:10px;">Fecha: \${o.date || new Date(o.timestamp).toLocaleString()}</div>
-            </div>
-        \`).join('');
+        list.textContent = '';
+        orders.forEach(o => {
+            const row = document.createElement('div');
+            row.className = 'receipt-item';
+
+            const head = document.createElement('div');
+            head.style.fontWeight = '700';
+            head.style.color = '#f8fafc';
+            head.textContent = String(o.productTitle || '') + ' — $' + String(o.amount ?? '') + ' ' + String(o.currency || '');
+
+            const rail = document.createElement('div');
+            rail.style.color = '#38bdf8';
+            rail.style.fontSize = '11px';
+            rail.textContent = 'Riel: ' + String(o.rail || '').toUpperCase() + ' | TX: ' + String(o.transactionId || '');
+
+            const dateEl = document.createElement('div');
+            dateEl.style.color = '#64748b';
+            dateEl.style.fontSize = '10px';
+            dateEl.textContent = 'Fecha: ' + String(o.date || new Date(o.timestamp).toLocaleString());
+
+            row.appendChild(head);
+            row.appendChild(rail);
+            row.appendChild(dateEl);
+            list.appendChild(row);
+        });
     } catch (e) {}
 }
 

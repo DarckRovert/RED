@@ -37,6 +37,46 @@ fn extract_token(headers: &HeaderMap) -> Option<&str> {
 /// Skip auth for:
 /// - `GET /api/status` — needed for the UI to show "online" before login
 /// - `GET /` and static assets — public landing page
+fn is_allowed_local_origin(origin: &str) -> bool {
+    let o = origin.trim().to_ascii_lowercase();
+    if o.is_empty() || o == "capacitor://localhost" || o == "ionic://localhost" {
+        return true;
+    }
+    let rest = if let Some(r) = o.strip_prefix("http://") {
+        r
+    } else if let Some(r) = o.strip_prefix("https://") {
+        r
+    } else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = if let Some(after) = authority.strip_prefix('[') {
+        match after.find(']') {
+            Some(end) => {
+                let tail = &after[end + 1..];
+                if !tail.is_empty()
+                    && !tail
+                        .strip_prefix(':')
+                        .is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+                {
+                    return false;
+                }
+                &after[..end]
+            }
+            None => return false,
+        }
+    } else if let Some((h, p)) = authority.rsplit_once(':') {
+        if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) {
+            h
+        } else {
+            return false;
+        }
+    } else {
+        authority
+    };
+    matches!(host, "127.0.0.1" | "localhost" | "::1")
+}
+
 pub async fn auth_middleware(
     axum::extract::State(state): axum::extract::State<crate::api::ApiState>,
     headers: axum::http::header::HeaderMap,
@@ -45,16 +85,23 @@ pub async fn auth_middleware(
 ) -> Response {
     let path = request.uri().path().to_string();
 
-    // Public endpoints that don't require authentication
+    // Unified public endpoint list (single source of truth)
     let public_paths = [
         "/",
         "/app.css",
         "/app.js",
         "/qrcode.min.js",
+        "/privacy.html",
+        "/privacy",
+        "/terms.html",
+        "/terms",
+        "/credits.html",
+        "/credits",
         "/api/status",
         "/api/identity",
         "/api/network/lan-endpoints",
         "/api/hardware/lora/ports",
+        "/api/events",
         "/relay/stats",
         "/relay/health",
         "/relay/ws",
@@ -62,9 +109,10 @@ pub async fn auth_middleware(
         "/api/ai/status",
         "/api/tags",
         "/v1/models",
+        "/api/mesh/apk",
     ];
 
-    if public_paths.iter().any(|p| path == *p) {
+    if public_paths.iter().any(|p| path == *p) || path.starts_with("/relay/") {
         return next.run(request).await;
     }
 
@@ -90,16 +138,8 @@ pub async fn auth_middleware(
             let origin = headers
                 .get("origin")
                 .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
-            let origin_ok = origin.is_empty()
-                || origin == "capacitor://localhost"
-                || origin.starts_with("http://127.0.0.1")
-                || origin.starts_with("https://127.0.0.1")
-                || origin.starts_with("http://localhost")
-                || origin.starts_with("https://localhost");
-            if sfs == "cross-site" || !origin_ok {
+                .unwrap_or("");
+            if sfs == "cross-site" || !is_allowed_local_origin(origin) {
                 return (
                     StatusCode::FORBIDDEN,
                     Json(json!({"error": "Cross-site loopback mutation blocked (CSRF)"})),
@@ -149,6 +189,20 @@ pub async fn auth_middleware(
                     == 1
             });
             if is_valid {
+                if is_panic_wipe {
+                    let ctype = headers
+                        .get("content-type")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("")
+                        .to_lowercase();
+                    if !ctype.starts_with("application/json") {
+                        return (
+                            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                            Json(json!({"error": "application/json required"})),
+                        )
+                            .into_response();
+                    }
+                }
                 next.run(request).await
             } else {
                 warn!("Auth failed: invalid token for {}", path);

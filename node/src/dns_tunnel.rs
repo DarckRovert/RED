@@ -129,7 +129,10 @@ impl DnsTunnelServer {
         let mut total_parts = 1usize;
 
         for label in &labels {
-            if label.starts_with('S') && label.len() >= 4 && label[1..].chars().all(|c| c.is_alphanumeric()) {
+            if (label.starts_with("SID-") || label.starts_with("S-"))
+                && label.len() >= 5
+                && label.split_once('-').is_some_and(|(_, tail)| !tail.is_empty() && tail.chars().all(|c| c.is_alphanumeric()))
+            {
                 session_id = label.to_string();
             } else if label.starts_with('P') && label.contains("OF") {
                 let parts: Vec<&str> = label[1..].split("OF").collect();

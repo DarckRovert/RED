@@ -1,11 +1,10 @@
-//! Sistema Alerta AMBER-RED — Mobile Edition
-//!
-//! Versión simplificada para mobile: usa HashMap en memoria con RwLock.
-//! La persistencia sled se omite en favor de la ligereza en Android.
+//! Sistema Alerta AMBER-RED — Mobile Edition (Ed25519 verificado, fail-closed)
 
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 
 use crate::amber_authority::is_authorized_authority;
 
@@ -24,6 +23,32 @@ pub enum AmberError {
     NotFound(String),
     #[error("Alerta no activa: {0}")]
     AlertNotActive(String),
+}
+
+fn verify_authority_signature(
+    authority_node_id: &str,
+    signature_hex: &str,
+    message: &[u8],
+) -> Result<(), AmberError> {
+    let pk_bytes = hex::decode(authority_node_id.trim()).map_err(|_| {
+        AmberError::Unauthorized(
+            "authority_node_id no es una clave pública Ed25519 hex válida".to_string(),
+        )
+    })?;
+    let pk_arr: [u8; 32] = pk_bytes.try_into().map_err(|_| {
+        AmberError::Unauthorized("authority_node_id debe ser de 32 bytes (64 hex)".to_string())
+    })?;
+    let verifying_key = VerifyingKey::from_bytes(&pk_arr)
+        .map_err(|_| AmberError::Unauthorized("Clave pública Ed25519 inválida".to_string()))?;
+    let sig_bytes = hex::decode(signature_hex.trim())
+        .map_err(|_| AmberError::Unauthorized("authority_signature no es hex válido".to_string()))?;
+    let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| {
+        AmberError::Unauthorized("authority_signature debe ser de 64 bytes (128 hex)".to_string())
+    })?;
+    let sig = Signature::from_bytes(&sig_arr);
+    verifying_key.verify(message, &sig).map_err(|_| {
+        AmberError::Unauthorized("Firma Ed25519 de autoridad AMBER inválida".to_string())
+    })
 }
 
 /// In-memory amber store — thread-safe for Android
@@ -72,6 +97,19 @@ impl AmberStore {
                 ));
             }
         }
+
+        let create_payload = format!(
+            "AMBER_CREATE:{}:{}:{}:{}",
+            req.authority_node_id.trim(),
+            req.name.trim(),
+            req.age,
+            req.description.trim()
+        );
+        verify_authority_signature(
+            &req.authority_node_id,
+            &req.authority_signature,
+            create_payload.as_bytes(),
+        )?;
 
         let now = unix_now();
         let ttl = req.ttl_secs.unwrap_or(DEFAULT_ALERT_TTL_SECS);
@@ -133,6 +171,7 @@ impl AmberStore {
         &self,
         alert_id: &str,
         authority_node_id: &str,
+        authority_signature: &str,
         resolution_notes: Option<String>,
     ) -> Result<AmberAlert, AmberError> {
         if !is_authorized_authority(authority_node_id) {
@@ -140,6 +179,13 @@ impl AmberStore {
                 "El nodo no tiene autoridad para resolver alertas".to_string(),
             ));
         }
+
+        let resolve_payload = format!("AMBER_RESOLVE:{}:{}", alert_id.trim(), authority_node_id.trim());
+        verify_authority_signature(
+            authority_node_id,
+            authority_signature,
+            resolve_payload.as_bytes(),
+        )?;
 
         let mut alerts = self.alerts.write().unwrap_or_else(|e| e.into_inner());
         let alert = alerts
@@ -159,32 +205,41 @@ impl AmberStore {
         lon: Option<f64>,
         notes: Option<String>,
     ) -> Result<AmberSighting, AmberError> {
-        {
-            let mut alerts = self.alerts.write().unwrap_or_else(|e| e.into_inner());
-            let alert = alerts
-                .get_mut(alert_id)
-                .ok_or_else(|| AmberError::NotFound(alert_id.to_string()))?;
-
-            if !alert.is_active() {
-                return Err(AmberError::AlertNotActive(alert_id.to_string()));
-            }
-            alert.sighting_count += 1;
+        let mut alerts = self.alerts.write().unwrap_or_else(|e| e.into_inner());
+        let alert = alerts
+            .get_mut(alert_id)
+            .ok_or_else(|| AmberError::NotFound(alert_id.to_string()))?;
+        if !alert.is_active() {
+            return Err(AmberError::AlertNotActive(alert_id.to_string()));
         }
 
         let sighting = AmberSighting {
             alert_id: alert_id.to_string(),
             reporter_node_id: reporter_node_id.to_string(),
-            reported_at: unix_now(),
             lat,
             lon,
             notes,
+            reported_at: unix_now(),
         };
+
+        alert.sighting_count += 1;
+        drop(alerts);
 
         self.sightings
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .push(sighting.clone());
         Ok(sighting)
+    }
+
+    pub fn get_sightings(&self, alert_id: &str) -> Vec<AmberSighting> {
+        self.sightings
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|s| s.alert_id == alert_id)
+            .cloned()
+            .collect()
     }
 }
 

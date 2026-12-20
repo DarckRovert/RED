@@ -905,6 +905,19 @@ public class RedNodeService extends Service {
                 java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json");
+                try {
+                    java.io.File tokFile = new java.io.File(getFilesDir(), "red_node/session.token");
+                    if (tokFile.isFile()) {
+                        try (java.io.FileInputStream fis = new java.io.FileInputStream(tokFile);
+                             java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream()) {
+                            byte[] buf = new byte[256];
+                            int n;
+                            while ((n = fis.read(buf)) != -1) baos.write(buf, 0, n);
+                            String tok = new String(baos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8).trim();
+                            if (!tok.isEmpty()) conn.setRequestProperty("X-Red-Session-Token", tok);
+                        }
+                    }
+                } catch (Exception ignored) {}
                 conn.setDoOutput(true);
                 String jsonBody = "{\"payload_hex\":\"" + hex.toString() + "\",\"is_lora\":false}";
                 java.io.OutputStream os = conn.getOutputStream();
@@ -1065,7 +1078,10 @@ public class RedNodeService extends Service {
         if (peerCount >= 0) currentPeerCount = peerCount;
         isPanicActive = panic;
 
-        Intent launchIntent = new Intent(context, MainActivity.class);
+        Intent launchIntent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+        if (launchIntent == null) {
+            launchIntent = new Intent(context, MainActivity.class);
+        }
         launchIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent contentPendingIntent = PendingIntent.getActivity(
                 context, 0, launchIntent,

@@ -174,45 +174,52 @@ impl DoubleRatchet {
         Ok(RatchetMessage { header, ciphertext })
     }
 
-    /// Decrypt a message
+    /// Decrypt a message atomically (state is committed only after AEAD succeeds)
     pub fn decrypt(&mut self, message: &RatchetMessage) -> CryptoResult<Vec<u8>> {
         // Check if we already have the skip key
         if let Some(key) = self
             .state
             .skipped_message_keys
-            .remove(&(message.header.dh_public.clone(), message.header.n))
+            .get(&(message.header.dh_public.clone(), message.header.n))
+            .cloned()
         {
-            return decrypt(&key, &message.ciphertext);
+            let plaintext = decrypt(&key, &message.ciphertext)?;
+            self.state
+                .skipped_message_keys
+                .remove(&(message.header.dh_public.clone(), message.header.n));
+            return Ok(plaintext);
         }
 
-        // Check if we need to perform a DH ratchet step
-        let need_ratchet = match &self.state.dh_remote {
+        // Advance ratchet on a candidate state so forged/corrupt packets cannot destroy session state
+        let mut candidate = Self {
+            state: self.state.clone(),
+        };
+
+        let need_ratchet = match &candidate.state.dh_remote {
             Some(remote) => remote != &message.header.dh_public,
             None => true,
         };
 
         if need_ratchet {
-            // Before ratcheting, store any remaining keys from current chain
-            self.skip_message_keys(message.header.pn)?;
-            self.dh_ratchet(&message.header.dh_public)?;
+            candidate.skip_message_keys(message.header.pn)?;
+            candidate.dh_ratchet(&message.header.dh_public)?;
         }
 
-        // Skip messages in current chain
-        self.skip_message_keys(message.header.n)?;
+        candidate.skip_message_keys(message.header.n)?;
 
-        let chain_key = self
+        let chain_key = candidate
             .state
             .chain_key_recv
             .as_ref()
             .ok_or_else(|| CryptoError::DecryptionError("No chain key".to_string()))?;
 
-        // Derive current message key and advance chain
         let (new_chain, message_key) = derive_chain_keys(chain_key)?;
-        self.state.chain_key_recv = Some(new_chain);
-        self.state.n_recv += 1;
+        candidate.state.chain_key_recv = Some(new_chain);
+        candidate.state.n_recv += 1;
 
-        // Decrypt
-        decrypt(&message_key, &message.ciphertext)
+        let plaintext = decrypt(&message_key, &message.ciphertext)?;
+        self.state = candidate.state;
+        Ok(plaintext)
     }
 
     /// Store message keys for skipped messages
@@ -355,5 +362,20 @@ mod tests {
             let dec_b = alice.decrypt(&msg_b).unwrap();
             assert_eq!(dec_b, format!("B{}", i).as_bytes());
         }
+    }
+
+    #[test]
+    fn test_forged_packet_does_not_corrupt_ratchet_state() {
+        let (mut alice, mut bob) = setup_ratchets();
+        let valid1 = alice.encrypt(b"First").unwrap();
+        assert_eq!(bob.decrypt(&valid1).unwrap(), b"First");
+
+        let mut forged = alice.encrypt(b"Second").unwrap();
+        forged.header.dh_public = PublicKey::from_bytes([0x42u8; 32]);
+        forged.ciphertext.ciphertext[0] ^= 0xFF;
+        assert!(bob.decrypt(&forged).is_err());
+
+        let valid2 = alice.encrypt(b"Still alive").unwrap();
+        assert_eq!(bob.decrypt(&valid2).unwrap(), b"Still alive");
     }
 }

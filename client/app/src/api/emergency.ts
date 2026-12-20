@@ -29,6 +29,15 @@ export async function getAmberAlert(id: string): Promise<AmberAlert> {
     });
 }
 
+/** Firmar payload AMBER canónico con la clave Ed25519 del nodo local */
+export async function signAmberPayload(payload: string): Promise<{ authority_node_id: string; authority_signature: string }> {
+    return await fetchWithFallback<{ authority_node_id: string; authority_signature: string }>('/api/amber/sign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload }),
+    });
+}
+
 /** Crear nueva alerta AMBER (requiere autoridad) */
 export async function createAmberAlert(payload: AmberAlertCreate): Promise<{ ok: boolean; alert: AmberAlert }> {
     const res = await fetchWithFallback<{ ok: boolean; alert: AmberAlert }>('/api/amber/alert', {

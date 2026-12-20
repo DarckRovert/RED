@@ -53,12 +53,34 @@ const BOOTSTRAP_NODES: &[&str] = &[
 
 static ONCE: std::sync::Once = std::sync::Once::new();
 static NODE_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static GLOBAL_API_STATE: std::sync::OnceLock<Arc<tokio::sync::Mutex<Option<api::ApiState>>>> =
+static GLOBAL_API_STATE: std::sync::OnceLock<std::sync::RwLock<Option<Arc<tokio::sync::Mutex<Option<api::ApiState>>>>>> =
     std::sync::OnceLock::new();
-static GLOBAL_TOKIO_HANDLE: std::sync::OnceLock<tokio::runtime::Handle> =
+static GLOBAL_TOKIO_HANDLE: std::sync::OnceLock<std::sync::RwLock<Option<tokio::runtime::Handle>>> =
     std::sync::OnceLock::new();
 static SHUTDOWN_TX: std::sync::OnceLock<std::sync::Mutex<Option<tokio::sync::watch::Sender<bool>>>> =
     std::sync::OnceLock::new();
+
+fn set_global_api_state(val: Option<Arc<tokio::sync::Mutex<Option<api::ApiState>>>>) {
+    let slot = GLOBAL_API_STATE.get_or_init(|| std::sync::RwLock::new(None));
+    if let Ok(mut g) = slot.write() {
+        *g = val;
+    }
+}
+
+fn get_global_api_state() -> Option<Arc<tokio::sync::Mutex<Option<api::ApiState>>>> {
+    GLOBAL_API_STATE.get().and_then(|s| s.read().ok().and_then(|g| g.clone()))
+}
+
+fn set_global_tokio_handle(val: Option<tokio::runtime::Handle>) {
+    let slot = GLOBAL_TOKIO_HANDLE.get_or_init(|| std::sync::RwLock::new(None));
+    if let Ok(mut g) = slot.write() {
+        *g = val;
+    }
+}
+
+fn get_global_tokio_handle() -> Option<tokio::runtime::Handle> {
+    GLOBAL_TOKIO_HANDLE.get().and_then(|s| s.read().ok().and_then(|g| g.clone()))
+}
 
 #[no_mangle]
 pub extern "system" fn Java_f_red_app_RedNodePlugin_updateBatteryStatus(
@@ -67,7 +89,7 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_updateBatteryStatus(
     level: jni::sys::jint,
 ) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if let Some(state_arc) = GLOBAL_API_STATE.get() {
+        if let Some(state_arc) = get_global_api_state() {
             if let Ok(s) = state_arc.try_lock() {
                 if let Some(ref api_state) = *s {
                     api_state.battery_optimizer.update_battery(level as u8);
@@ -101,14 +123,14 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_injectBlePayload(
             return;
         }
 
-        if let Some(state_arc) = GLOBAL_API_STATE.get() {
-            if let Some(handle) = GLOBAL_TOKIO_HANDLE.get() {
-                let state_arc_clone = state_arc.clone();
+        if let Some(state_arc) = get_global_api_state() {
+            if let Some(handle) = get_global_tokio_handle() {
                 handle.spawn(async move {
-                    let state_guard = state_arc_clone.lock().await;
-                    if let Some(ref api_state) = *state_guard {
-                        let node_arc = api_state.node.clone();
-                        drop(state_guard);
+                    let node_arc = {
+                        let state_guard = state_arc.lock().await;
+                        state_guard.as_ref().map(|api_state| api_state.node.clone())
+                    };
+                    if let Some(node_arc) = node_arc {
                         let mut node = node_arc.lock().await;
                         if let Err(e) = node.inject_raw_payload(payload_bytes).await {
                             error!("injectBlePayload: failed to inject payload into node: {:?}", e);
@@ -142,7 +164,15 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_startNode(
             );
         });
 
-        if NODE_STARTED.load(std::sync::atomic::Ordering::SeqCst) {
+        if NODE_STARTED
+            .compare_exchange(
+                false,
+                true,
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+            )
+            .is_err()
+        {
             warn!("startNode called but node is already running — ignoring");
             return;
         }
@@ -151,6 +181,7 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_startNode(
             Ok(s) => s.into(),
             Err(e) => {
                 error!("Failed to get data_dir string from Java: {:?}", e);
+                NODE_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
                 return;
             }
         };
@@ -159,6 +190,7 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_startNode(
             Ok(s) => s.into(),
             Err(e) => {
                 error!("Failed to get password string from Java: {:?}", e);
+                NODE_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
                 return;
             }
         };
@@ -188,7 +220,7 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_startNode(
                     return;
                 }
             };
-            let _ = GLOBAL_TOKIO_HANDLE.set(rt.handle().clone());
+            set_global_tokio_handle(Some(rt.handle().clone()));
             rt.block_on(async {
                 match run_internal_node(data_dir.clone(), password_str, shutdown_rx).await {
                     Ok(_) => {
@@ -203,9 +235,10 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_startNode(
                     }
                 }
             });
+            set_global_api_state(None);
+            set_global_tokio_handle(None);
             NODE_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
         });
-        NODE_STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
     }));
 }
 
@@ -222,6 +255,8 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_stopNode(
                 }
             }
         }
+        set_global_api_state(None);
+        set_global_tokio_handle(None);
         NODE_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
         info!("Graceful stopNode signal sent — user data preserved");
     }));
@@ -356,7 +391,7 @@ async fn run_internal_node(
     // ──────────────────────────────────────────────────────────────────────────
     let (msg_tx, _) = tokio::sync::broadcast::channel(100);
     let api_state = Arc::new(Mutex::new(None));
-    let _ = GLOBAL_API_STATE.set(api_state.clone());
+    set_global_api_state(Some(api_state.clone()));
 
     let api_state_clone = api_state.clone();
     let msg_tx_clone = msg_tx.clone();
@@ -496,7 +531,8 @@ async fn run_internal_node(
 
     append_log(&data_dir, "Initializing consensus...");
     let consensus = Arc::new(red_blockchain::consensus::Consensus::new());
-    consensus.register_validator(*identity.public_key().as_bytes(), 1_000_000_000_000)?;
+    consensus.register_validator(identity.verifying_key(), 1_000_000_000_000)?;
+    crate::amber_authority::initialize_authorities(&hex::encode(identity.verifying_key()));
 
     let signing_key_bytes = identity.signing_key_bytes();
     let signing_key = SigningKey::from_bytes(&signing_key_bytes);
@@ -519,29 +555,29 @@ async fn run_internal_node(
         }
     });
 
-    // ── FINAL STATE READY — API now returns live data ─────────────────────────
-    // SEGURIDAD: El api_key se genera con Blake3 sobre seed efímera (tiempo monotónico
-    // en nanosegundos + PID + identity_hash). El resultado es diferente en cada arranque
-    // del proceso y no puede ser precomputado por peers que solo conocen el identity_hash.
     let api_key: [u8; 32] = {
-        let mono_ns = std::time::Instant::now().elapsed().as_nanos(); // siempre 0 en t=0
-        let wall_ns = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .subsec_nanos();
-        let pid = std::process::id();
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(identity.identity_hash().as_bytes()); // public but known only at runtime
-        hasher.update(b"red-mobile-api-session-v2");
-        hasher.update(&mono_ns.to_le_bytes());
-        hasher.update(&wall_ns.to_le_bytes());
-        hasher.update(&pid.to_le_bytes());
-        // Additional entropy: stack address randomization (ASLR-dependent)
-        let stack_var: u64 = (&pid as *const _ as usize) as u64;
-        hasher.update(&stack_var.to_le_bytes());
-        *hasher.finalize().as_bytes()
+        let mut buf = [0u8; 32];
+        let mut filled = false;
+        if let Ok(mut urandom) = std::fs::File::open("/dev/urandom") {
+            use std::io::Read;
+            if urandom.read_exact(&mut buf).is_ok() {
+                filled = true;
+            }
+        }
+        if !filled {
+            let wall_ns = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(identity.identity_hash().as_bytes());
+            hasher.update(&wall_ns.to_le_bytes());
+            hasher.update(&std::process::id().to_le_bytes());
+            buf = *hasher.finalize().as_bytes();
+        }
+        buf
     };
-    info!("API Key generated (ephemeral Blake3 session key, changes each process start)");
+    info!("API Key generated (CSPRNG session key, changes each process start)");
 
     // Persistir token de sesión hex en disco para que Capacitor Filesystem pueda leerlo
     let token_hex = hex::encode(api_key);

@@ -83,6 +83,9 @@ impl MerkleTree {
 
     /// Verify a Merkle proof
     pub fn verify_proof(proof: &MerkleProof) -> bool {
+        if proof.path.len() != proof.indices.len() {
+            return false;
+        }
         let mut current = proof.leaf;
 
         for (i, sibling) in proof.path.iter().enumerate() {

@@ -104,21 +104,40 @@ export class RedSDKBridge {
         this.liveVisionHandler = handler;
     }
 
-    private getOrCreateSigningKey(): string {
+    private async getOrCreateSigningKey(): Promise<string> {
         if (typeof window === 'undefined') {
             return `${this.context.userDid}_node_hmac_key`;
         }
-        const existing =
+        const primary =
             localStorage.getItem('red_private_key') ||
             localStorage.getItem('red_mnemonic_seed') ||
-            localStorage.getItem('red_signing_key') ||
-            localStorage.getItem('red_sdk_ephemeral_hmac_key');
-        if (existing) return existing;
+            localStorage.getItem('red_signing_key');
+        if (primary) return primary;
+
+        const existingRaw = localStorage.getItem('red_sdk_ephemeral_hmac_key');
+        if (existingRaw) {
+            try {
+                const dec = await DeviceKeyVault.decryptText(existingRaw, 'red-sdk-ephemeral-hmac-v1');
+                if (!DeviceKeyVault.isEncryptedValue(existingRaw)) {
+                    const sealed = await DeviceKeyVault.encryptText(dec, 'red-sdk-ephemeral-hmac-v1');
+                    localStorage.setItem('red_sdk_ephemeral_hmac_key', sealed);
+                }
+                return dec;
+            } catch {
+                // Fall back to existing value only if vault unavailable in headless test
+                if (!DeviceKeyVault.isEncryptedValue(existingRaw)) return existingRaw;
+            }
+        }
 
         const rnd = new Uint8Array(32);
         crypto.getRandomValues(rnd);
         const hex = Array.from(rnd).map(b => b.toString(16).padStart(2, '0')).join('');
-        localStorage.setItem('red_sdk_ephemeral_hmac_key', hex);
+        try {
+            const sealed = await DeviceKeyVault.encryptText(hex, 'red-sdk-ephemeral-hmac-v1');
+            localStorage.setItem('red_sdk_ephemeral_hmac_key', sealed);
+        } catch {
+            localStorage.setItem('red_sdk_ephemeral_hmac_key', hex);
+        }
         return hex;
     }
 
@@ -332,7 +351,8 @@ export class RedSDKBridge {
                 const dataToSign: string = String(params?.data ?? '');
                 const ts = Date.now();
                 const encoder = new TextEncoder();
-                const privSeed = sha256(encoder.encode(`red_ed25519_app:${this.manifest.id}:${this.getOrCreateSigningKey()}`));
+                const signingKey = await this.getOrCreateSigningKey();
+                const privSeed = sha256(encoder.encode(`red_ed25519_app:${this.manifest.id}:${signingKey}`));
                 const pubBytes = ed25519.getPublicKey(privSeed);
                 const msgBytes = encoder.encode(`${this.context.userDid}:${ts}:${dataToSign}`);
                 const sigBytes = ed25519.sign(msgBytes, privSeed);
@@ -378,7 +398,7 @@ export class RedSDKBridge {
                             return { valid: false, timestamp: Date.now(), reason: 'third_party_hmac_forbidden' };
                         }
                         const prefix = signature.startsWith('ed25519_hmac_sha256:') ? 'ed25519_hmac_sha256:' : 'hmac_sha256:';
-                        const privateKey = this.getOrCreateSigningKey();
+                        const privateKey = await this.getOrCreateSigningKey();
                         const vKey = await crypto.subtle.importKey(
                             'raw',
                             enc.encode(privateKey),

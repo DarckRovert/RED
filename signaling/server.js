@@ -132,10 +132,19 @@ wss.on("connection", (ws, req) => {
                     return;
                 }
 
+                if (!rooms.has(initialRoomId) && rooms.size >= 5000) {
+                    send(ws, { type: "error", message: "Server room limit reached" });
+                    return;
+                }
+
                 const room = getOrCreateRoom(initialRoomId);
                 if (!room.has(requestedPeerId) && room.size >= 500) {
                     send(ws, { type: "error", message: "Room is full (max 500 peers)" });
                     return;
+                }
+
+                if (peerId && peerId !== requestedPeerId) {
+                    removePeer(peerId, ws);
                 }
 
                 peerId = requestedPeerId;
@@ -171,6 +180,16 @@ wss.on("connection", (ws, req) => {
                 }
                 const targetRoom = msg.roomId;
                 if (!targetRoom) return;
+
+                const peerEntry = peers.get(peerId);
+                if (!peerEntry.rooms.has(targetRoom) && peerEntry.rooms.size >= 50) {
+                    send(ws, { type: "error", message: "Peer room limit reached (max 50)" });
+                    return;
+                }
+                if (!rooms.has(targetRoom) && rooms.size >= 5000) {
+                    send(ws, { type: "error", message: "Server room limit reached" });
+                    return;
+                }
 
                 const room = getOrCreateRoom(targetRoom);
                 if (!room.has(peerId) && room.size >= 500) {
@@ -229,9 +248,14 @@ wss.on("connection", (ws, req) => {
                     return;
                 }
 
-                // Fallback: broadcast to room if roomId is provided
-                const targetRoomId = roomId || Array.from(peers.get(peerId).rooms)[0];
+                // Fallback: broadcast to room only if sender belongs to targetRoomId
+                const senderRooms = peers.get(peerId).rooms;
+                const targetRoomId = roomId || Array.from(senderRooms)[0];
                 if (targetRoomId) {
+                    if (!senderRooms.has(targetRoomId)) {
+                        send(ws, { type: "error", message: "Not a member of target room" });
+                        return;
+                    }
                     broadcastToRoom(targetRoomId, peerId, { ...msg, fromPeer: peerId, senderId: peerId });
                 }
                 break;
@@ -249,16 +273,8 @@ wss.on("connection", (ws, req) => {
                     return;
                 }
 
-                // Find target peer (exact DID match or prefix match)
-                let target = peers.get(targetRecipient);
-                if (!target && targetRecipient.length >= 8) {
-                    for (const [pId, pData] of peers.entries()) {
-                        if (pId.startsWith(targetRecipient) || targetRecipient.startsWith(pId)) {
-                            target = pData;
-                            break;
-                        }
-                    }
-                }
+                // Exact DID match only (prevents 1-char / short-prefix hijack)
+                const target = peers.get(targetRecipient);
 
                 if (target && target.ws.readyState === WebSocket.OPEN) {
                     send(target.ws, {

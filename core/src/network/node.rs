@@ -1626,6 +1626,16 @@ impl Node {
         self.identity.public_key().clone()
     }
 
+    /// Get node Ed25519 verifying key (32 bytes)
+    pub fn verifying_key(&self) -> [u8; 32] {
+        self.identity.verifying_key()
+    }
+
+    /// Sign a message using the node's Ed25519 identity signing key
+    pub fn sign_message(&self, message: &[u8]) -> [u8; 64] {
+        self.identity.sign(message)
+    }
+
     /// Get the number of currently connected peers (for API status response)
     pub fn transport_peer_count(&self) -> usize {
         self.transport.connected_peers().len()

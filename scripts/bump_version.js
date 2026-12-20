@@ -15,9 +15,19 @@ const path = require('path');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
-// Obtener versión objetivo de los argumentos o de client/app/src/lib/version.ts
-let targetVersion = process.argv[2] ? process.argv[2].replace(/^["'\\]+|["'\\]+$/g, '').trim() : null;
-let releaseName = (process.argv[3] || "Bio-Neuromorphic Connectome OS").replace(/^["'\\]+|["'\\]+$/g, '').trim();
+// Obtener versión objetivo de los argumentos (--set X.Y.Z o posicional) o de client/app/src/lib/version.ts
+let targetVersion = null;
+let releaseName = "Bio-Neuromorphic Connectome OS";
+const rawArgs = process.argv.slice(2);
+for (let i = 0; i < rawArgs.length; i++) {
+    const a = String(rawArgs[i] || '').replace(/^["'\\]+|["'\\]+$/g, '').trim();
+    if (a === '--set' && rawArgs[i + 1]) {
+        targetVersion = String(rawArgs[++i]).replace(/^["'\\]+|["'\\]+$/g, '').trim();
+    } else if (!a.startsWith('--')) {
+        if (!targetVersion) targetVersion = a;
+        else releaseName = a;
+    }
+}
 
 if (!targetVersion) {
     // Si no se especifica, leer de version.ts
@@ -33,7 +43,7 @@ if (!targetVersion) {
 
 if (!targetVersion || !/^\d+\.\d+\.\d+$/.test(targetVersion)) {
     console.error("❌ Error: Debes especificar una versión válida en formato SemVer (ej. 66.0.0)");
-    console.error("   Uso: node scripts/bump_version.js <X.Y.Z> [release_name]");
+    console.error("   Uso: node scripts/bump_version.js [--set] <X.Y.Z> [release_name]");
     process.exit(1);
 }
 
@@ -41,7 +51,8 @@ const [majorStr, minorStr, patchStr] = targetVersion.split('.');
 const major = parseInt(majorStr, 10);
 const minor = parseInt(minorStr, 10);
 const patch = parseInt(patchStr, 10);
-const versionCode = major * 1000 + minor * 100 + patch;
+// Monotonic collision-free scheme (> 126602 for 126.6.2 -> 1260602, safe for minor/patch up to 99)
+const versionCode = major * 10000 + minor * 100 + patch;
 const today = new Date().toISOString().split('T')[0];
 const cacheName = `red-vault-cache-v${major}`;
 

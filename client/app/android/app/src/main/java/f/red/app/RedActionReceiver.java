@@ -7,12 +7,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import org.json.JSONObject;
 
 /**
@@ -33,9 +34,16 @@ public class RedActionReceiver extends BroadcastReceiver {
         try {
             File tokenFile = new File(context.getFilesDir(), "red_node/session.token");
             if (tokenFile.exists() && tokenFile.isFile()) {
-                byte[] bytes = Files.readAllBytes(tokenFile.toPath());
-                String tok = new String(bytes, StandardCharsets.UTF_8).trim();
-                if (!tok.isEmpty()) return tok;
+                try (FileInputStream fis = new FileInputStream(tokenFile);
+                     ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[256];
+                    int n;
+                    while ((n = fis.read(buf)) != -1) {
+                        baos.write(buf, 0, n);
+                    }
+                    String tok = new String(baos.toByteArray(), StandardCharsets.UTF_8).trim();
+                    if (!tok.isEmpty()) return tok;
+                }
             }
         } catch (Exception ignored) {}
         return null;

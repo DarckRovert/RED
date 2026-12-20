@@ -4,6 +4,7 @@ export interface IdentityResponse {
     identity_hash: string;
     short_id?: string;
     public_key?: string;
+    verifying_key?: string;
     nickname?: string;
     phone_number?: string;
     avatar_url?: string;

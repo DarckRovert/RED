@@ -11,6 +11,7 @@ import { Capacitor } from "@capacitor/core";
 import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+import { DeviceKeyVault } from "./deviceKeyVault";
 
 const PIN_PBKDF2_ITERS = 210_000;
 
@@ -262,7 +263,17 @@ export class BiometricLockEngine {
                     }) as PublicKeyCredential;
 
                     if (assertion) {
-                        // Decrypt master PIN from WebAuthn credential salt using real AES-256-GCM + PBKDF2
+                        const resp = assertion.response as AuthenticatorAssertionResponse | null;
+                        if (resp?.authenticatorData && resp.authenticatorData.byteLength >= 33) {
+                            const flags = new Uint8Array(resp.authenticatorData)[32];
+                            const userVerified = (flags & 0x04) !== 0;
+                            if (!userVerified) {
+                                console.warn("[BiometricLockEngine] WebAuthn assertion missing UV flag");
+                                return { success: false };
+                            }
+                        } else {
+                            return { success: false };
+                        }
                         const decryptedPin = await this.decryptLocalPin(encPin, credId);
                         if (decryptedPin) {
                             this.unlock();
@@ -326,100 +337,18 @@ export class BiometricLockEngine {
         return false;
     }
 
-    private static async encryptLocalPin(pin: string, salt: string): Promise<string> {
-        try {
-            const encoder = new TextEncoder();
-            const pinBytes = encoder.encode(pin);
-            const saltBytes = encoder.encode(salt);
-            const iv = new Uint8Array(12);
-            if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
-                window.crypto.getRandomValues(iv);
-            }
-
-            const keyMaterial = await window.crypto.subtle.importKey(
-                "raw",
-                saltBytes,
-                { name: "PBKDF2" },
-                false,
-                ["deriveKey"]
-            );
-
-            const aesKey = await window.crypto.subtle.deriveKey(
-                {
-                    name: "PBKDF2",
-                    salt: iv,
-                    iterations: 100000,
-                    hash: "SHA-256"
-                },
-                keyMaterial,
-                { name: "AES-GCM", length: 256 },
-                false,
-                ["encrypt"]
-            );
-
-            const ciphertextBuffer = await window.crypto.subtle.encrypt(
-                { name: "AES-GCM", iv },
-                aesKey,
-                pinBytes
-            );
-
-            const ciphertext = new Uint8Array(ciphertextBuffer);
-            const combined = new Uint8Array(iv.length + ciphertext.length);
-            combined.set(iv, 0);
-            combined.set(ciphertext, iv.length);
-
-            return btoa(String.fromCharCode(...combined));
-        } catch {
-            return btoa(pin);
-        }
+    private static async encryptLocalPin(pin: string, _salt: string): Promise<string> {
+        return await DeviceKeyVault.encryptText(pin, "webauthn-pin-v1");
     }
 
-    private static async decryptLocalPin(encBase64: string, salt: string): Promise<string | null> {
+    private static async decryptLocalPin(encValue: string, _salt: string): Promise<string | null> {
         try {
-            const raw = Uint8Array.from(atob(encBase64), c => c.charCodeAt(0));
-            if (raw.length <= 12) {
-                return atob(encBase64);
-            }
-
-            const iv = raw.slice(0, 12);
-            const ciphertext = raw.slice(12);
-            const encoder = new TextEncoder();
-            const saltBytes = encoder.encode(salt);
-
-            const keyMaterial = await window.crypto.subtle.importKey(
-                "raw",
-                saltBytes,
-                { name: "PBKDF2" },
-                false,
-                ["deriveKey"]
-            );
-
-            const aesKey = await window.crypto.subtle.deriveKey(
-                {
-                    name: "PBKDF2",
-                    salt: iv,
-                    iterations: 100000,
-                    hash: "SHA-256"
-                },
-                keyMaterial,
-                { name: "AES-GCM", length: 256 },
-                false,
-                ["decrypt"]
-            );
-
-            const decryptedBuffer = await window.crypto.subtle.decrypt(
-                { name: "AES-GCM", iv },
-                aesKey,
-                ciphertext
-            );
-
-            return new TextDecoder().decode(decryptedBuffer);
-        } catch {
-            try {
-                return atob(encBase64);
-            } catch {
+            if (!DeviceKeyVault.isEncryptedValue(encValue)) {
                 return null;
             }
+            return await DeviceKeyVault.decryptText(encValue, "webauthn-pin-v1");
+        } catch {
+            return null;
         }
     }
 

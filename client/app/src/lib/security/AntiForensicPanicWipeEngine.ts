@@ -166,11 +166,13 @@ export class AntiForensicPanicWipeEngine {
             }
         }
 
-        // 3. Montar Bóveda Señuelo Civil
+        // 3. Montar Bóveda Señuelo Civil (clave unificada con DuressWipeEngine)
         if (this.config.mountDecoyVault && typeof window !== 'undefined') {
             try {
-                localStorage.setItem('red_is_decoy_active', 'true');
+                localStorage.setItem('red_in_decoy_mode', 'true');
                 localStorage.setItem('red_user_nickname', 'Ciudadano');
+                const { useRedStore } = await import('../../store/useRedStore');
+                useRedStore.getState().enableDecoyVault();
             } catch {}
         }
     }

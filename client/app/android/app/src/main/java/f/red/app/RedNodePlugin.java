@@ -2196,15 +2196,32 @@ public class RedNodePlugin extends Plugin {
      */
     @PluginMethod
     public void probeCaptivePermeability(PluginCall call) {
-        String host = call.getString("host", "www.claro.com.pe");
+        String rawHost = call.getString("host", "www.claro.com.pe");
+        String host = rawHost != null ? rawHost.trim() : "";
+        if (host.isEmpty() || host.contains("\r") || host.contains("\n") || host.contains(" ") || host.contains("\t") || host.length() > 253) {
+            call.reject("Host inválido para sonda cautiva");
+            return;
+        }
         int port = call.getInt("port", 80);
+        if (port < 1 || port > 65535) {
+            call.reject("Puerto inválido para sonda cautiva");
+            return;
+        }
         long startTime = System.currentTimeMillis();
 
         new Thread(() -> {
             java.net.Socket socket = null;
             try {
+                java.net.InetAddress addr = java.net.InetAddress.getByName(host);
+                byte[] ipBytes = addr.getAddress();
+                boolean isCgnat = ipBytes.length == 4 && (ipBytes[0] & 0xFF) == 100 && (ipBytes[1] & 0xFF) >= 64 && (ipBytes[1] & 0xFF) <= 127;
+                boolean isUla = ipBytes.length == 16 && (ipBytes[0] & 0xFE) == 0xFC;
+                if (addr.isLoopbackAddress() || addr.isAnyLocalAddress() || addr.isLinkLocalAddress() || addr.isSiteLocalAddress() || addr.isMulticastAddress() || isCgnat || isUla) {
+                    call.reject("Destino local/privado bloqueado por seguridad");
+                    return;
+                }
                 socket = new java.net.Socket();
-                socket.connect(new java.net.InetSocketAddress(host, port), 4000);
+                socket.connect(new java.net.InetSocketAddress(addr, port), 4000);
                 socket.setSoTimeout(4000);
 
                 java.io.OutputStream out = socket.getOutputStream();

@@ -950,12 +950,18 @@ class MeshRouter {
       }
 
       const tsNow = Date.now();
+      let verifyingKey = '';
       let annSig: string | undefined;
       if (typeof window !== 'undefined') {
         try {
+          verifyingKey = (localStorage.getItem('red_verifying_key') || '').trim();
           const privHex = (localStorage.getItem('red_private_key') || '').trim();
           if (/^[0-9a-f]{64}$/i.test(privHex)) {
-            const msg = new TextEncoder().encode(`ID_ANN|${this.myIdentityHash}|${pubKey}|${kyberKey}|${x25519Key}|${tsNow}`);
+            if (!/^[0-9a-f]{64}$/i.test(verifyingKey)) {
+              verifyingKey = bytesToHex(ed25519.getPublicKey(hexToBytes(privHex)));
+              localStorage.setItem('red_verifying_key', verifyingKey);
+            }
+            const msg = new TextEncoder().encode(`ID_ANN|${this.myIdentityHash}|${pubKey}|${verifyingKey}|${kyberKey}|${x25519Key}|${tsNow}`);
             annSig = bytesToHex(ed25519.sign(msg, hexToBytes(privHex)));
           }
         } catch {}
@@ -967,6 +973,7 @@ class MeshRouter {
           identity_hash: this.myIdentityHash,
           display_name: displayName,
           public_key: pubKey,
+          verifying_key: verifyingKey || undefined,
           kyber_public_key: kyberKey || undefined,
           x25519_public_key: x25519Key || undefined,
           short_id: shortId,
@@ -1022,12 +1029,18 @@ class MeshRouter {
       }
 
       const tsResp = Date.now();
+      let verifyingKey = '';
       let respSig: string | undefined;
       if (typeof window !== 'undefined') {
         try {
+          verifyingKey = (localStorage.getItem('red_verifying_key') || '').trim();
           const privHex = (localStorage.getItem('red_private_key') || '').trim();
           if (/^[0-9a-f]{64}$/i.test(privHex)) {
-            const msg = new TextEncoder().encode(`ID_ANN|${this.myIdentityHash}|${pubKey}|${kyberKey}|${x25519Key}|${tsResp}`);
+            if (!/^[0-9a-f]{64}$/i.test(verifyingKey)) {
+              verifyingKey = bytesToHex(ed25519.getPublicKey(hexToBytes(privHex)));
+              localStorage.setItem('red_verifying_key', verifyingKey);
+            }
+            const msg = new TextEncoder().encode(`ID_ANN|${this.myIdentityHash}|${pubKey}|${verifyingKey}|${kyberKey}|${x25519Key}|${tsResp}`);
             respSig = bytesToHex(ed25519.sign(msg, hexToBytes(privHex)));
           }
         } catch {}
@@ -1039,6 +1052,7 @@ class MeshRouter {
           identity_hash: this.myIdentityHash,
           display_name: displayName,
           public_key: pubKey,
+          verifying_key: verifyingKey || undefined,
           kyber_public_key: kyberKey || undefined,
           x25519_public_key: x25519Key || undefined,
           short_id: shortId,
@@ -1878,7 +1892,7 @@ class MeshRouter {
       if (isForMe) {
         try {
           const { PqcCryptoEngine } = await import('../crypto/PqcCryptoEngine');
-          const localKeys = PqcCryptoEngine.getLocalHybridKeyPair();
+          const localKeys = await PqcCryptoEngine.getOrGenerateLocalHybridKeyPair();
           if (localKeys?.kyberPrivateKeyHex && localKeys?.x25519PrivateKeyHex) {
             const decryptedBytes = await PqcCryptoEngine.decryptPayload(
               packet.payload,
@@ -2086,22 +2100,25 @@ class MeshRouter {
             }
             const peerName = idData.display_name || `Operador ${peerHash.slice(0, 6)}`;
             const peerPk = idData.public_key;
+            const peerVerifyingKey = String(idData.verifying_key || '').trim();
             const peerKyberPk = idData.kyber_public_key || idData.kyberPublicKeyHex;
             const peerX25519Pk = idData.x25519_public_key || idData.x25519PublicKeyHex;
             const existingPeer = this.peers.get(peerHashNorm) || this.peers.get(peerHash);
+            const existingAny = existingPeer as any;
             const pinnedPk = (existingPeer?.publicKey || '').trim();
+            const pinnedVerifyingKey = String(existingAny?.verifyingKey || '').trim();
             const isValidSig = (() => {
               if (!idData.sig || typeof idData.sig !== 'string' || !/^[0-9a-f]{128}$/i.test(idData.sig)) return false;
-              const verifyPk = (/^[0-9a-f]{64}$/i.test(pinnedPk) ? pinnedPk : String(peerPk || '').trim());
+              const verifyPk = (/^[0-9a-f]{64}$/i.test(pinnedVerifyingKey) ? pinnedVerifyingKey : peerVerifyingKey);
               if (!/^[0-9a-f]{64}$/i.test(verifyPk)) return false;
               try {
-                const msg = new TextEncoder().encode(`ID_ANN|${peerHash}|${peerPk || ''}|${peerKyberPk || ''}|${peerX25519Pk || ''}|${idData.timestamp || ''}`);
+                const msg = new TextEncoder().encode(`ID_ANN|${peerHash}|${peerPk || ''}|${peerVerifyingKey}|${peerKyberPk || ''}|${peerX25519Pk || ''}|${idData.timestamp || ''}`);
                 return ed25519.verify(hexToBytes(idData.sig), msg, hexToBytes(verifyPk));
               } catch {
                 return false;
               }
             })();
-            // Never allow silent overwrite of a pinned peer's publicKey or PQC keys without valid Ed25519 signature
+            // Never allow silent overwrite or unsigned PQC key injection on a pinned peer
             let safePeerPk = peerPk;
             let safeKyberPk = peerKyberPk;
             let safeX25519Pk = peerX25519Pk;
@@ -2111,14 +2128,16 @@ class MeshRouter {
                 return;
               }
               safePeerPk = pinnedPk;
-              const existingAny = existingPeer as any;
-              const changingKyber = Boolean(peerKyberPk && existingAny.kyberPublicKey && peerKyberPk !== existingAny.kyberPublicKey);
-              const changingX25519 = Boolean(peerX25519Pk && existingAny.x25519PublicKey && peerX25519Pk !== existingAny.x25519PublicKey);
+              const changingKyber = Boolean(peerKyberPk && peerKyberPk !== existingAny.kyberPublicKey);
+              const changingX25519 = Boolean(peerX25519Pk && peerX25519Pk !== existingAny.x25519PublicKey);
               if ((changingKyber || changingX25519) && !isValidSig) {
-                console.warn(`[MeshRouter] Blocked unsigned PQC key rotation for ${peerHashNorm.slice(0, 8)}`);
+                console.warn(`[MeshRouter] Blocked unsigned PQC key update for ${peerHashNorm.slice(0, 8)}`);
                 safeKyberPk = existingAny.kyberPublicKey;
                 safeX25519Pk = existingAny.x25519PublicKey;
               }
+            }
+            if (existingPeer && isValidSig && /^[0-9a-f]{64}$/i.test(peerVerifyingKey) && !pinnedVerifyingKey) {
+              existingAny.verifyingKey = peerVerifyingKey;
             }
             const isGateway = !!(idData.capabilities?.is_gateway || idData.is_gateway);
             const hasInternet = !!(idData.capabilities?.has_internet || idData.has_internet);

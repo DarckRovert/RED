@@ -1,4 +1,4 @@
-# GOBERNANZA AUTOMÁTICA Y ESTÁNDARES RED v126.6.1
+# GOBERNANZA AUTOMÁTICA Y ESTÁNDARES RED v126.6.3
 
 Este espacio de trabajo se rige estrictamente bajo el documento maestro `GOVERNANCE.md`.
 

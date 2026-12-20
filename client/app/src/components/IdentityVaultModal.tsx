@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRedStore } from "../store/useRedStore";
 import { ShamirSecretSharingEngine, SecretShare } from "../lib/ShamirSecretSharingEngine";
 import { PqcCryptoEngine, HybridKeyPair } from "../lib/PqcCryptoEngine";
+import { DeviceKeyVault } from "../lib/crypto/deviceKeyVault";
 import { BackHandlerRegistry } from "../lib/navigation/BackHandlerRegistry";
 import { toast } from "./Toast";
 import { useTranslation } from "../lib/i18n/i18nEngine";
@@ -118,7 +119,16 @@ export const IdentityVaultModal: React.FC = () => {
             try {
                 const rawPqc = localStorage.getItem("red_pqc_hybrid_keys");
                 if (rawPqc) {
-                    setPqcKeys(JSON.parse(rawPqc));
+                    DeviceKeyVault.decryptText(rawPqc, "pqc-hybrid-keys-v1")
+                        .then(async (plain) => {
+                            const parsed = JSON.parse(plain);
+                            setPqcKeys(parsed);
+                            if (!DeviceKeyVault.isEncryptedValue(rawPqc)) {
+                                const sealed = await DeviceKeyVault.encryptText(plain, "pqc-hybrid-keys-v1");
+                                localStorage.setItem("red_pqc_hybrid_keys", sealed);
+                            }
+                        })
+                        .catch(() => {});
                 }
             } catch {}
         }
@@ -207,7 +217,8 @@ export const IdentityVaultModal: React.FC = () => {
             const keys = await PqcCryptoEngine.generateHybridKeyPair();
             setPqcKeys(keys);
             if (typeof window !== "undefined") {
-                localStorage.setItem("red_pqc_hybrid_keys", JSON.stringify(keys));
+                const sealed = await DeviceKeyVault.encryptText(JSON.stringify(keys), "pqc-hybrid-keys-v1");
+                localStorage.setItem("red_pqc_hybrid_keys", sealed);
                 localStorage.setItem("red_pqc_kyber_public_key", keys.kyberPublicKeyHex);
                 localStorage.setItem("red_pqc_x25519_public_key", keys.x25519PublicKeyHex);
             }

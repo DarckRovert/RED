@@ -42,6 +42,14 @@ public class RedShieldPlugin extends Plugin {
         instance = this;
     }
 
+    @Override
+    protected void handleOnDestroy() {
+        if (instance == this) {
+            instance = null;
+        }
+        super.handleOnDestroy();
+    }
+
     public static void notifyCallScreened(String number, boolean isSpam, String label) {
         if (instance != null) {
             JSObject data = new JSObject();

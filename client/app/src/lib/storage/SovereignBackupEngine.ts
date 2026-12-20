@@ -12,6 +12,7 @@
 
 import { toast } from '../../components/Toast';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { DeviceKeyVault } from '../crypto/deviceKeyVault';
 
 import { BIP39_WORDS, validateBip39Checksum, isBip39Word } from './bip39EnglishWordlist';
 import { RED_VERSION, RED_PROTOCOL_VERSION } from '../version';
@@ -165,7 +166,14 @@ export class SovereignBackupEngine {
             credits: localStorage.getItem("red_tactic_credits") || "0",
             vouchers: this.getJSON("red_p2p_vouchers") || []
         };
-        const pqcKeys = this.getJSON("red_pqc_hybrid_keys") || null;
+        let pqcKeys = null;
+        try {
+            const rawPqc = localStorage.getItem("red_pqc_hybrid_keys");
+            if (rawPqc) {
+                const plainPqc = await DeviceKeyVault.decryptText(rawPqc, "pqc-hybrid-keys-v1");
+                pqcKeys = JSON.parse(plainPqc);
+            }
+        } catch {}
 
         const capsule: SovereignVaultCapsule = {
             version: RED_VERSION,
@@ -339,7 +347,14 @@ export class SovereignBackupEngine {
                 localStorage.setItem("red_tactic_credits", capsule.tokenomics.credits);
             }
             if (capsule.pqcKeys) {
-                localStorage.setItem("red_pqc_hybrid_keys", JSON.stringify(capsule.pqcKeys));
+                const sealedPqc = await DeviceKeyVault.encryptText(JSON.stringify(capsule.pqcKeys), "pqc-hybrid-keys-v1");
+                localStorage.setItem("red_pqc_hybrid_keys", sealedPqc);
+                if (capsule.pqcKeys.kyberPublicKeyHex) {
+                    localStorage.setItem("red_pqc_kyber_public_key", capsule.pqcKeys.kyberPublicKeyHex);
+                }
+                if (capsule.pqcKeys.x25519PublicKeyHex) {
+                    localStorage.setItem("red_pqc_x25519_public_key", capsule.pqcKeys.x25519PublicKeyHex);
+                }
             }
 
             return capsule;

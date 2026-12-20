@@ -165,6 +165,7 @@ pub struct IdentityResponse {
     pub short_id: String,
     pub nickname: Option<String>,
     pub public_key: String,
+    pub verifying_key: String,
 }
 
 #[derive(Serialize)]
@@ -1086,12 +1087,14 @@ async fn handle_identity(State(state): State<ApiState>) -> impl IntoResponse {
     let hash = node.identity_hash();
     let nickname = node.get_nickname();
     let pub_key = node.public_key().to_hex();
+    let verifying_key = hex::encode(node.verifying_key());
 
     Json(IdentityResponse {
         identity_hash: hash.to_hex(),
         short_id: hash.short(),
         nickname,
         public_key: pub_key,
+        verifying_key,
     })
 }
 
@@ -2555,7 +2558,6 @@ pub fn build_router_async(state: AsyncState, _msg_tx: broadcast::Sender<Message>
         HeaderValue::from_static("capacitor://localhost"),
         HeaderValue::from_static("ionic://localhost"),
         HeaderValue::from_static("https://localhost"),
-        HeaderValue::from_static("https://darckrovert.github.io"),
     ];
 
     let cors = CorsLayer::new()
@@ -2779,6 +2781,7 @@ pub fn build_router_async(state: AsyncState, _msg_tx: broadcast::Sender<Message>
         .route("/api/ai/translate", post(handle_ai_translate_text_async))
         .route("/api/ai/embeddings", post(handle_extract_embeddings_async))
         // AMBER & Guardian
+        .route("/api/amber/sign", post(handle_sign_amber_payload_async))
         .route("/api/amber/alert", post(handle_create_amber_alert_async))
         .route("/api/amber/alerts", get(handle_list_amber_alerts_async))
         .route("/api/amber/alerts/:id", get(handle_get_amber_alert_async))
@@ -2864,19 +2867,13 @@ async fn validate_auth_async(
     request: axum::http::Request<axum::body::Body>,
     next: axum::middleware::Next,
 ) -> Response {
-    // Bypass auth for public boot and SSE discovery endpoints.
+    // Bypass auth ONLY for public boot/discovery endpoints.
     let path = request.uri().path();
     if path == "/api/status"
-        || path == "/api/events"
-        || path == "/api/network/outbound"
-        || path == "/api/dns/query"
         || path == "/local-signal"
         || path == "/api/ai/status"
         || path == "/api/tags"
         || path == "/v1/models"
-        || path == "/v1/chat/completions"
-        || path == "/api/generate"
-        || path == "/api/ai/copilot"
     {
         return next.run(request).await;
     }
@@ -2930,8 +2927,8 @@ async fn validate_auth_async(
 macro_rules! async_wrap_get {
     ($fn_name:ident, $inner:ident) => {
         async fn $fn_name(State(state): State<AsyncState>) -> impl IntoResponse {
-            let s = state.lock().await;
-            match &*s {
+            let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
                 Some(ready) => $inner(State(ready.clone())).await.into_response(),
                 None => (StatusCode::SERVICE_UNAVAILABLE,
                     Json(serde_json::json!({"error": "Node still initializing (PoW in progress)"}))).into_response(),
@@ -2943,8 +2940,8 @@ macro_rules! async_wrap_get {
 macro_rules! async_wrap_post {
     ($fn_name:ident, $inner:ident, $req_type:ty) => {
         async fn $fn_name(State(state): State<AsyncState>, Json(req): Json<$req_type>) -> impl IntoResponse {
-            let s = state.lock().await;
-            match &*s {
+            let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
                 Some(ready) => $inner(State(ready.clone()), Json(req)).await.into_response(),
                 None => (StatusCode::SERVICE_UNAVAILABLE,
                     Json(serde_json::json!({"error": "Node still initializing (PoW in progress)"}))).into_response(),
@@ -3010,8 +3007,8 @@ async fn handle_contacts_delete_async(
     State(state): State<AsyncState>,
     path: axum::extract::Path<String>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(ready) => handle_delete_contact(State(ready.clone()), path)
             .await
             .into_response(),
@@ -3027,8 +3024,8 @@ async fn handle_get_messages_async(
     State(state): State<AsyncState>,
     path: axum::extract::Path<String>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(ready) => handle_get_messages(State(ready.clone()), path)
             .await
             .into_response(),
@@ -3045,8 +3042,8 @@ async fn handle_groups_send_async(
     path: axum::extract::Path<String>,
     Json(req): Json<SendMessageRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(ready) => handle_send_group_message(State(ready.clone()), path, Json(req))
             .await
             .into_response(),
@@ -3062,8 +3059,8 @@ async fn handle_mark_read_async(
     State(state): State<AsyncState>,
     path: axum::extract::Path<String>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(ready) => handle_mark_conversation_read(State(ready.clone()), path)
             .await
             .into_response(),
@@ -3079,8 +3076,8 @@ async fn handle_clear_async(
     State(state): State<AsyncState>,
     path: axum::extract::Path<String>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(ready) => handle_clear_conversation(State(ready.clone()), path)
             .await
             .into_response(),
@@ -3096,8 +3093,8 @@ async fn handle_delete_message_async(
     State(state): State<AsyncState>,
     path: Path<(String, String)>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(ready) => handle_delete_message(State(ready.clone()), path)
             .await
             .into_response(),
@@ -3114,8 +3111,8 @@ async fn handle_edit_message_async(
     path: Path<(String, String)>,
     body: Json<EditMessageRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(ready) => handle_edit_message(State(ready.clone()), path, body)
             .await
             .into_response(),
@@ -3146,8 +3143,8 @@ async fn handle_node_not_ready() -> impl IntoResponse {
 }
 
 async fn handle_status_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(ready) => handle_status(State(ready.clone())).await.into_response(),
         None => Json(StatusResponse {
             is_running: false,
@@ -3164,30 +3161,31 @@ async fn handle_status_async(State(state): State<AsyncState>) -> impl IntoRespon
 }
 
 async fn handle_identity_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(ready) => handle_identity(State(ready.clone())).await.into_response(),
         None => Json(IdentityResponse {
             identity_hash: "INITIALIZING".to_string(),
             short_id: "INIT".to_string(),
             nickname: None,
             public_key: String::new(),
+            verifying_key: String::new(),
         })
         .into_response(),
     }
 }
 
 async fn handle_sse_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(ready) => handle_sse(State(ready.clone())).await.into_response(),
         None => (StatusCode::SERVICE_UNAVAILABLE, "SSE Source not ready").into_response(),
     }
 }
 
 async fn handle_outbound_sse_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(ready) => handle_outbound_sse(State(ready.clone()))
             .await
             .into_response(),
@@ -3707,6 +3705,38 @@ async fn handle_ai_translate_text(
 }
 
 // AMBER Handlers
+#[derive(Deserialize)]
+struct SignAmberRequest {
+    payload: String,
+}
+
+async fn handle_sign_amber_payload(
+    State(state): State<ApiState>,
+    Json(req): Json<SignAmberRequest>,
+) -> impl IntoResponse {
+    let payload = req.payload.trim();
+    if !payload.starts_with("AMBER_CREATE:") && !payload.starts_with("AMBER_RESOLVE:") {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "Payload inválido: solo se permite firmar AMBER_CREATE: o AMBER_RESOLVE:"
+            })),
+        )
+            .into_response();
+    }
+    let node = state.node.lock().await;
+    let verifying_key = hex::encode(node.verifying_key());
+    let sig = node.sign_message(payload.as_bytes());
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "authority_node_id": verifying_key,
+            "authority_signature": hex::encode(sig),
+        })),
+    )
+        .into_response()
+}
+
 async fn handle_create_amber_alert(
     State(state): State<ApiState>,
     Json(req): Json<crate::amber::CreateAmberAlertRequest>,
@@ -3753,10 +3783,12 @@ async fn handle_resolve_amber_alert(
     Path(id): Path<String>,
     Json(req): Json<crate::amber::ResolveAmberAlertRequest>,
 ) -> impl IntoResponse {
-    match state
-        .amber_store
-        .resolve_alert(&id, &req.authority_node_id, req.resolution_notes)
-    {
+    match state.amber_store.resolve_alert(
+        &id,
+        &req.authority_node_id,
+        &req.authority_signature,
+        req.resolution_notes,
+    ) {
         Ok(alert) => Json(serde_json::json!({ "ok": true, "alert": alert })).into_response(),
         Err(e) => (
             StatusCode::BAD_REQUEST,
@@ -4147,8 +4179,8 @@ async fn handle_shake_pair(
 }
 
 async fn handle_get_proximity_nodes_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_proximity_nodes(State(r.clone()))
             .await
             .into_response(),
@@ -4164,8 +4196,8 @@ async fn handle_ping_proximity_async(
     State(state): State<AsyncState>,
     Json(req): Json<ProximityPingRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_ping_proximity(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -4181,8 +4213,8 @@ async fn handle_shake_pair_async(
     State(state): State<AsyncState>,
     Json(req): Json<ShakePairRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_shake_pair(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -4300,8 +4332,8 @@ async fn handle_panic_wipe(State(state): State<ApiState>) -> impl IntoResponse {
 }
 
 async fn handle_get_dms_config_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_dms_config(State(r.clone()))
             .await
             .into_response(),
@@ -4317,8 +4349,8 @@ async fn handle_save_dms_config_async(
     State(state): State<AsyncState>,
     Json(req): Json<SaveDmsConfigRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_save_dms_config(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -4331,8 +4363,8 @@ async fn handle_save_dms_config_async(
 }
 
 async fn handle_ping_dms_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_ping_dms(State(r.clone())).await.into_response(),
         None => (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -4343,8 +4375,8 @@ async fn handle_ping_dms_async(State(state): State<AsyncState>) -> impl IntoResp
 }
 
 async fn handle_panic_wipe_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_panic_wipe(State(r.clone())).await.into_response(),
         None => (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -4417,8 +4449,8 @@ async fn handle_delete_stego_vault(
 }
 
 async fn handle_get_stego_vault_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_stego_vault(State(r.clone()))
             .await
             .into_response(),
@@ -4434,8 +4466,8 @@ async fn handle_save_stego_vault_async(
     State(state): State<AsyncState>,
     Json(req): Json<SaveStegoCapsuleRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_save_stego_vault(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -4451,8 +4483,8 @@ async fn handle_delete_stego_vault_async(
     State(state): State<AsyncState>,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_delete_stego_vault(State(r.clone()), Path(id))
             .await
             .into_response(),
@@ -4633,8 +4665,8 @@ async fn handle_inject_soundmesh(
 }
 
 async fn handle_get_emergency_beacons_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_emergency_beacons(State(r.clone()))
             .await
             .into_response(),
@@ -4650,8 +4682,8 @@ async fn handle_broadcast_emergency_beacon_async(
     State(state): State<AsyncState>,
     Json(req): Json<CreateEmergencyBeaconRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_broadcast_emergency_beacon(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -4667,8 +4699,8 @@ async fn handle_cancel_emergency_beacon_async(
     State(state): State<AsyncState>,
     Json(req): Json<CancelEmergencyBeaconRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_cancel_emergency_beacon(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -4684,8 +4716,8 @@ async fn handle_inject_soundmesh_async(
     State(state): State<AsyncState>,
     Json(req): Json<InjectSoundMeshRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_inject_soundmesh(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -4809,8 +4841,8 @@ async fn handle_delete_triage_report(
 }
 
 async fn handle_get_triage_reports_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_triage_reports(State(r.clone()))
             .await
             .into_response(),
@@ -4826,8 +4858,8 @@ async fn handle_create_triage_report_async(
     State(state): State<AsyncState>,
     Json(req): Json<CreateTriageReportRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_create_triage_report(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -4843,8 +4875,8 @@ async fn handle_delete_triage_report_async(
     State(state): State<AsyncState>,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_delete_triage_report(State(r.clone()), Path(id))
             .await
             .into_response(),
@@ -5067,8 +5099,8 @@ async fn handle_system_health(State(state): State<ApiState>) -> impl IntoRespons
 }
 
 async fn handle_system_health_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_system_health(State(r.clone())).await.into_response(),
         None => (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -5268,8 +5300,8 @@ async fn handle_set_fec(
 }
 
 async fn handle_get_rf_metrics_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_rf_metrics(State(r.clone()))
             .await
             .into_response(),
@@ -5285,8 +5317,8 @@ async fn handle_channel_hop_async(
     State(state): State<AsyncState>,
     Json(req): Json<ChannelHopRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_channel_hop(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5302,8 +5334,8 @@ async fn handle_set_fec_async(
     State(state): State<AsyncState>,
     Json(req): Json<SetFecRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_set_fec(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5401,8 +5433,8 @@ async fn handle_set_blackout(
 }
 
 async fn handle_get_blackout_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_blackout(State(r.clone())).await.into_response(),
         None => (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -5416,8 +5448,8 @@ async fn handle_set_blackout_async(
     State(state): State<AsyncState>,
     Json(req): Json<SetBlackoutRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_set_blackout(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5494,8 +5526,8 @@ async fn handle_emit_sos_async(
     State(state): State<AsyncState>,
     Json(req): Json<crate::sos::SosReportRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_emit_sos(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5508,8 +5540,8 @@ async fn handle_emit_sos_async(
 }
 
 async fn handle_get_active_sos_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_active_sos(State(r.clone()))
             .await
             .into_response(),
@@ -5525,8 +5557,8 @@ async fn handle_post_channel_message_async(
     State(state): State<AsyncState>,
     Json(req): Json<crate::channels::PostChannelMessageRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_post_channel_message(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5542,8 +5574,8 @@ async fn handle_send_voice_burst_async(
     State(state): State<AsyncState>,
     Json(req): Json<crate::voice::SendVoiceBurstRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_send_voice_burst(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5559,8 +5591,8 @@ async fn handle_delete_voice_burst_async(
     State(state): State<AsyncState>,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_delete_voice_burst(State(r.clone()), Path(id))
             .await
             .into_response(),
@@ -5575,8 +5607,8 @@ async fn handle_post_weather_report_async(
     State(state): State<AsyncState>,
     Json(req): Json<crate::weather::PostWeatherReportRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_post_weather_report(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5591,8 +5623,8 @@ async fn handle_post_weather_report_async(
 async fn handle_get_discovery_proximity_async(
     State(state): State<AsyncState>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_discovery_proximity(State(r.clone()))
             .await
             .into_response(),
@@ -5608,8 +5640,8 @@ async fn handle_register_ble_device_async(
     State(state): State<AsyncState>,
     Json(req): Json<crate::discovery::RegisterBleDeviceRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_register_ble_device(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5625,8 +5657,8 @@ async fn handle_trigger_wave_async(
     State(state): State<AsyncState>,
     Json(req): Json<crate::discovery::WaveHandshakeRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_trigger_wave(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5639,8 +5671,8 @@ async fn handle_trigger_wave_async(
 }
 
 async fn handle_get_discovery_config_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_discovery_config(State(r.clone()))
             .await
             .into_response(),
@@ -5656,8 +5688,8 @@ async fn handle_set_discovery_config_async(
     State(state): State<AsyncState>,
     Json(req): Json<crate::discovery::ProximityFilterConfig>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_set_discovery_config(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5670,8 +5702,8 @@ async fn handle_set_discovery_config_async(
 }
 
 async fn handle_get_discovery_digest_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_discovery_digest(State(r.clone()))
             .await
             .into_response(),
@@ -5684,8 +5716,8 @@ async fn handle_get_discovery_digest_async(State(state): State<AsyncState>) -> i
 }
 
 async fn handle_get_battery_status_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_battery_status(State(r.clone()))
             .await
             .into_response(),
@@ -5701,8 +5733,8 @@ async fn handle_update_battery_optimize_async(
     State(state): State<AsyncState>,
     Json(req): Json<UpdateBatteryRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_update_battery_optimize(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5718,8 +5750,8 @@ async fn handle_set_ephemeral_timer_async(
     State(state): State<AsyncState>,
     Json(req): Json<crate::ephemeral::EphemeralConfig>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_set_ephemeral_timer(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5736,8 +5768,8 @@ async fn handle_ai_copilot_query_async(
     Json(req): Json<crate::ai_copilot::CopilotQueryRequest>,
 ) -> impl IntoResponse {
     let copilot_engine = {
-        let s = state.lock().await;
-        match &*s {
+        let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
             Some(r) => r.ai_copilot.clone(),
             None => crate::ai_copilot::AICopilotEngine::global(),
         }
@@ -5751,8 +5783,8 @@ async fn handle_ollama_generate_async(
     Json(req): Json<OllamaGenerateRequest>,
 ) -> impl IntoResponse {
     let copilot_engine = {
-        let s = state.lock().await;
-        match &*s {
+        let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
             Some(r) => r.ai_copilot.clone(),
             None => crate::ai_copilot::AICopilotEngine::global(),
         }
@@ -5781,8 +5813,8 @@ async fn handle_openai_chat_completions_async(
     Json(req): Json<OpenAIChatCompletionRequest>,
 ) -> impl IntoResponse {
     let copilot_engine = {
-        let s = state.lock().await;
-        match &*s {
+        let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
             Some(r) => r.ai_copilot.clone(),
             None => crate::ai_copilot::AICopilotEngine::global(),
         }
@@ -5849,8 +5881,8 @@ async fn handle_ai_summarize_channel_async(
     State(state): State<AsyncState>,
     Json(req): Json<crate::ai_summarizer::SummarizeChannelRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_ai_summarize_channel(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5866,8 +5898,8 @@ async fn handle_ai_translate_text_async(
     State(state): State<AsyncState>,
     Json(req): Json<crate::ai_translator::TranslateRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_ai_translate_text(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5885,12 +5917,29 @@ async fn handle_extract_embeddings_async(Json(req): Json<serde_json::Value>) -> 
     (StatusCode::OK, Json(res))
 }
 
+async fn handle_sign_amber_payload_async(
+    State(state): State<AsyncState>,
+    Json(req): Json<SignAmberRequest>,
+) -> impl IntoResponse {
+    let ready_opt = { state.lock().await.clone() };
+    match ready_opt {
+        Some(ready) => handle_sign_amber_payload(State(ready), Json(req))
+            .await
+            .into_response(),
+        None => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({"error": "Node still initializing"})),
+        )
+            .into_response(),
+    }
+}
+
 async fn handle_create_amber_alert_async(
     State(state): State<AsyncState>,
     Json(req): Json<crate::amber::CreateAmberAlertRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_create_amber_alert(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5906,8 +5955,8 @@ async fn handle_list_amber_alerts_async(
     State(state): State<AsyncState>,
     query: axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_list_amber_alerts(State(r.clone()), query)
             .await
             .into_response(),
@@ -5920,8 +5969,8 @@ async fn handle_list_amber_alerts_async(
 }
 
 async fn handle_guardian_status_async(State(state): State<AsyncState>) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_guardian_status(State(r.clone()))
             .await
             .into_response(),
@@ -5937,8 +5986,8 @@ async fn handle_report_content_async(
     State(state): State<AsyncState>,
     Json(req): Json<GuardianReportRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_report_content(State(r.clone()), Json(req))
             .await
             .into_response(),
@@ -5954,8 +6003,8 @@ async fn handle_resolve_sos_async(
     State(state): State<AsyncState>,
     path: Path<String>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_resolve_sos(State(r.clone()), path)
             .await
             .into_response(),
@@ -5971,8 +6020,8 @@ async fn handle_get_channel_messages_async(
     State(state): State<AsyncState>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_channel_messages(State(r.clone()), axum::extract::Query(params))
             .await
             .into_response(),
@@ -5988,8 +6037,8 @@ async fn handle_get_voice_bursts_async(
     State(state): State<AsyncState>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_voice_bursts(State(r.clone()), axum::extract::Query(params))
             .await
             .into_response(),
@@ -6005,8 +6054,8 @@ async fn handle_get_weather_reports_async(
     State(state): State<AsyncState>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_weather_reports(State(r.clone()), axum::extract::Query(params))
             .await
             .into_response(),
@@ -6022,8 +6071,8 @@ async fn handle_get_amber_alert_async(
     State(state): State<AsyncState>,
     path: Path<String>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_get_amber_alert(State(r.clone()), path)
             .await
             .into_response(),
@@ -6040,8 +6089,8 @@ async fn handle_resolve_amber_alert_async(
     path: Path<String>,
     Json(req): Json<crate::amber::ResolveAmberAlertRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_resolve_amber_alert(State(r.clone()), path, Json(req))
             .await
             .into_response(),
@@ -6058,8 +6107,8 @@ async fn handle_report_sighting_async(
     path: Path<String>,
     Json(req): Json<crate::amber::ReportSightingRequest>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_report_sighting(State(r.clone()), path, Json(req))
             .await
             .into_response(),
@@ -6307,8 +6356,8 @@ async fn handle_social_post_delete_async(
     State(state): State<AsyncState>,
     path: axum::extract::Path<String>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(ready) => handle_social_post_delete(State(ready.clone()), path)
             .await
             .into_response(),
@@ -6371,8 +6420,8 @@ async fn handle_contact_sync_async(
     State(state): State<AsyncState>,
     path: axum::extract::Path<String>,
 ) -> impl IntoResponse {
-    let s = state.lock().await;
-    match &*s {
+    let ready_opt = { state.lock().await.clone() };
+            match ready_opt {
         Some(r) => handle_contact_sync(State(r.clone()), path)
             .await
             .into_response(),

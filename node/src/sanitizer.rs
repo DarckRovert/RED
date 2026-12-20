@@ -19,6 +19,12 @@ impl ImageSanitizer {
             let mut in_entropy = false;
             while idx < raw_bytes.len() {
                 if !in_entropy && idx + 1 < raw_bytes.len() && raw_bytes[idx] == 0xFF {
+                    while idx + 1 < raw_bytes.len() && raw_bytes[idx + 1] == 0xFF {
+                        idx += 1;
+                    }
+                    if idx + 1 >= raw_bytes.len() {
+                        break;
+                    }
                     let marker = raw_bytes[idx + 1];
                     if marker == 0xDA {
                         // Start of Scan: copy remainder untouched
@@ -102,6 +108,8 @@ impl ImageSanitizer {
         {
             cleaned.extend_from_slice(&raw_bytes[..12]);
             let mut idx = 12;
+            let mut removed_exif = false;
+            let mut removed_xmp = false;
             while idx + 8 <= raw_bytes.len() {
                 let fourcc = &raw_bytes[idx..idx + 4];
                 let payload_len = u32::from_le_bytes([
@@ -117,6 +125,11 @@ impl ImageSanitizer {
                     break;
                 }
                 if fourcc == b"EXIF" || fourcc == b"XMP " {
+                    if fourcc == b"EXIF" {
+                        removed_exif = true;
+                    } else {
+                        removed_xmp = true;
+                    }
                     let lbl = format!("WebP {}", String::from_utf8_lossy(fourcc).trim());
                     if !removed.iter().any(|r| r == &lbl) {
                         removed.push(lbl);
@@ -125,6 +138,17 @@ impl ImageSanitizer {
                     cleaned.extend_from_slice(&raw_bytes[idx..chunk_end]);
                 }
                 idx = chunk_end;
+            }
+            if (removed_exif || removed_xmp) && cleaned.len() >= 22 && &cleaned[12..16] == b"VP8X" {
+                let vp8x_len = u32::from_le_bytes([cleaned[16], cleaned[17], cleaned[18], cleaned[19]]);
+                if vp8x_len >= 10 {
+                    if removed_exif {
+                        cleaned[20] &= !0x08;
+                    }
+                    if removed_xmp {
+                        cleaned[20] &= !0x04;
+                    }
+                }
             }
             if cleaned.len() >= 12 {
                 let riff_size = (cleaned.len() - 8) as u32;
