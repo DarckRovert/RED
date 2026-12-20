@@ -14,6 +14,7 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 use tracing::{error, info, warn};
@@ -67,6 +68,20 @@ impl AmberStore {
         if req.age > 150 {
             return Err(AmberError::InvalidData("age inválido".to_string()));
         }
+
+        // Verificar firma Ed25519 obligatoria de la autoridad
+        let create_payload = format!(
+            "AMBER_CREATE:{}:{}:{}:{}",
+            req.authority_node_id.trim(),
+            req.name.trim(),
+            req.age,
+            req.description.trim()
+        );
+        verify_authority_signature(
+            &req.authority_node_id,
+            &req.authority_signature,
+            create_payload.as_bytes(),
+        )?;
 
         // Validar tamaño de foto si se incluye
         if let Some(ref photo) = req.photo_b64 {
@@ -142,11 +157,12 @@ impl AmberStore {
         bincode::deserialize::<AmberAlert>(&bytes).ok()
     }
 
-    /// Resuelve una alerta (persona encontrada)
+    /// Resuelve una alerta (persona encontrada) verificando firma Ed25519 de autoridad
     pub fn resolve_alert(
         &self,
         alert_id: &str,
         authority_node_id: &str,
+        authority_signature: &str,
         resolution_notes: Option<String>,
     ) -> Result<AmberAlert, AmberError> {
         if !is_authorized_authority(authority_node_id) {
@@ -154,6 +170,17 @@ impl AmberStore {
                 "El nodo no tiene autoridad para resolver alertas".to_string(),
             ));
         }
+
+        let resolve_payload = format!(
+            "AMBER_RESOLVE:{}:{}",
+            alert_id.trim(),
+            authority_node_id.trim()
+        );
+        verify_authority_signature(
+            authority_node_id,
+            authority_signature,
+            resolve_payload.as_bytes(),
+        )?;
 
         let mut alert = self
             .get_alert(alert_id)
@@ -234,10 +261,28 @@ impl AmberStore {
         bincode::serialize(&gossip_alert).map_err(|e| AmberError::StorageError(e.to_string()))
     }
 
-    /// Ingresa una alerta recibida via GossipSub (de otro nodo)
+    /// Ingresa una alerta recibida via GossipSub (de otro nodo) validando autoridad y firma Ed25519
     pub fn ingest_gossip_alert(&self, bytes: &[u8]) -> Result<(), AmberError> {
         let alert: AmberAlert = bincode::deserialize(bytes)
             .map_err(|e| AmberError::StorageError(format!("Deserialización fallida: {}", e)))?;
+
+        if !is_authorized_authority(&alert.authority_node_id) {
+            return Err(AmberError::Unauthorized(
+                "Alerta gossip de autoridad no autorizada".to_string(),
+            ));
+        }
+        let create_payload = format!(
+            "AMBER_CREATE:{}:{}:{}:{}",
+            alert.authority_node_id.trim(),
+            alert.name.trim(),
+            alert.age,
+            alert.description.trim()
+        );
+        verify_authority_signature(
+            &alert.authority_node_id,
+            &alert.authority_signature,
+            create_payload.as_bytes(),
+        )?;
 
         // No persistir si ya existe o si está expirada
         if self.get_alert(&alert.id).is_some() {
@@ -285,6 +330,32 @@ pub enum AmberError {
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+fn verify_authority_signature(
+    authority_node_id: &str,
+    signature_hex: &str,
+    message: &[u8],
+) -> Result<(), AmberError> {
+    let pk_bytes = hex::decode(authority_node_id.trim()).map_err(|_| {
+        AmberError::Unauthorized(
+            "authority_node_id no es una clave pública Ed25519 hex válida".to_string(),
+        )
+    })?;
+    let pk_arr: [u8; 32] = pk_bytes.try_into().map_err(|_| {
+        AmberError::Unauthorized("authority_node_id debe ser de 32 bytes (64 hex)".to_string())
+    })?;
+    let verifying_key = VerifyingKey::from_bytes(&pk_arr)
+        .map_err(|_| AmberError::Unauthorized("Clave pública Ed25519 inválida".to_string()))?;
+    let sig_bytes = hex::decode(signature_hex.trim())
+        .map_err(|_| AmberError::Unauthorized("authority_signature no es hex válido".to_string()))?;
+    let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| {
+        AmberError::Unauthorized("authority_signature debe ser de 64 bytes (128 hex)".to_string())
+    })?;
+    let sig = Signature::from_bytes(&sig_arr);
+    verifying_key.verify(message, &sig).map_err(|_| {
+        AmberError::Unauthorized("Firma Ed25519 de autoridad AMBER inválida".to_string())
+    })
+}
 
 fn unix_now() -> u64 {
     SystemTime::now()

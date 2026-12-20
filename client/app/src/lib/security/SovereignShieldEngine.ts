@@ -177,7 +177,18 @@ export class SovereignShieldEngine {
             if (blRaw) {
                 const arr = JSON.parse(blRaw);
                 for (const item of arr) {
-                    this.customBlacklist.set(item.pattern, item);
+                    // Prefer explicit persisted `number` key; migrate legacy regex pattern keys cleanly
+                    const rawKey = typeof item?.number === "string" && item.number
+                        ? item.number
+                        : String(item?.pattern || "")
+                            .replace(/^\^\\?\+\??/, "+")
+                            .replace(/^\^/, "")
+                            .replace(/\$$/, "")
+                            .replace(/\\/g, "");
+                    const norm = this.normalizeNumber(rawKey);
+                    if (norm) {
+                        this.customBlacklist.set(norm, { ...item, number: norm } as any);
+                    }
                 }
             }
 
@@ -228,7 +239,12 @@ export class SovereignShieldEngine {
     private savePersistentState(): void {
         if (typeof window === "undefined" || !window.localStorage) return;
         try {
-            localStorage.setItem("red_shield_custom_blacklist", JSON.stringify(Array.from(this.customBlacklist.values())));
+            localStorage.setItem(
+                "red_shield_custom_blacklist",
+                JSON.stringify(
+                    Array.from(this.customBlacklist.entries()).map(([number, rule]) => ({ ...rule, number }))
+                )
+            );
             localStorage.setItem("red_shield_custom_whitelist", JSON.stringify(
                 Array.from(this.customWhitelist.entries()).map(([number, label]) => ({ number, label }))
             ));
@@ -418,11 +434,12 @@ export class SovereignShieldEngine {
         const norm = this.normalizeNumber(phoneNumber);
         if (!norm) return;
         this.customBlacklist.set(norm, {
+            number: norm,
             pattern: `^\\+?${norm.replace("+", "")}$`,
             category,
             label,
             severity: "critical"
-        });
+        } as any);
         this.customWhitelist.delete(norm);
         this.savePersistentState();
     }

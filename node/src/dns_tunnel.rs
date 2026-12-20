@@ -144,19 +144,44 @@ impl DnsTunnelServer {
             }
         }
 
+const MAX_DNS_ASSEMBLIES: usize = 256;
+const MAX_DNS_TOTAL_PARTS: usize = 32;
+const MAX_DNS_SESSION_BYTES: usize = 65_536;
+
         let full_payload_opt = if total_parts <= 1 || session_id.is_empty() {
+            if chunk_data.len() > MAX_DNS_SESSION_BYTES {
+                return Err("DNS payload exceeds maximum session limit".to_string());
+            }
             Some(chunk_data)
         } else {
+            if total_parts > MAX_DNS_TOTAL_PARTS || part_idx == 0 || part_idx > total_parts {
+                return Err("Invalid DNS shard index or total parts".to_string());
+            }
             let mut assemblies = self.assemblies.lock().await;
             // Purga de sesiones expiradas (> 30s)
             let now = Instant::now();
             assemblies.retain(|_, v| now.duration_since(v.created_at) < Duration::from_secs(30));
+
+            if assemblies.len() >= MAX_DNS_ASSEMBLIES && !assemblies.contains_key(&session_id) {
+                return Err("DNS tunnel assembly table full".to_string());
+            }
 
             let entry = assemblies.entry(session_id.clone()).or_insert_with(|| ShardAssembly {
                 chunks: HashMap::new(),
                 total: total_parts,
                 created_at: now,
             });
+
+            if entry.total != total_parts {
+                return Err("Conflicting DNS shard total count".to_string());
+            }
+
+            let current_bytes: usize = entry.chunks.values().map(|s| s.len()).sum();
+            let prev_len = entry.chunks.get(&part_idx).map(|s| s.len()).unwrap_or(0);
+            if current_bytes.saturating_sub(prev_len).saturating_add(chunk_data.len()) > MAX_DNS_SESSION_BYTES {
+                assemblies.remove(&session_id);
+                return Err("DNS session exceeds 64 KB limit".to_string());
+            }
 
             entry.chunks.insert(part_idx, chunk_data);
 
@@ -179,13 +204,17 @@ impl DnsTunnelServer {
                 .decode(payload_str.as_bytes())
                 .unwrap_or_default();
 
+            if decoded.len() > MAX_DNS_SESSION_BYTES {
+                return Err("Decoded DNS payload exceeds 64 KB limit".to_string());
+            }
+
             if !decoded.is_empty() {
                 info!(
                     "[DNS Tunnel] Recibido payload Base32 reensamblado, bytes: {}",
                     decoded.len()
                 );
 
-                // Soporte dual: bincode directo o hex-decodificado
+                // Soporte dual: binario crudo cifrado o hex-decodificado (sin deserialización bincode en claro sin autenticar)
                 let target_bytes = if let Ok(hex_str) = std::str::from_utf8(&decoded) {
                     if hex_str.len() % 2 == 0 && hex_str.chars().all(|c| c.is_ascii_hexdigit()) {
                         hex::decode(hex_str.trim()).unwrap_or(decoded)
@@ -196,15 +225,14 @@ impl DnsTunnelServer {
                     decoded
                 };
 
-                if let Ok(msg) = bincode::deserialize::<red_core::protocol::Message>(&target_bytes) {
-                    let mut node = self.node.lock().await;
-                    info!("[DNS Tunnel] Inyectando mensaje de {}", msg.sender.to_hex());
-                    node.handle_incoming_message(msg).await;
-                } else {
-                    let mut node = self.node.lock().await;
-                    info!("[DNS Tunnel] Inyectando frame crudo de {} bytes", target_bytes.len());
-                    let _ = node.inject_raw_payload(target_bytes).await;
+                if target_bytes.len() > MAX_DNS_SESSION_BYTES {
+                    return Err("DNS payload exceeds 64 KB limit".to_string());
                 }
+
+                // Solo inyectar como frame crudo para que el nodo valide autenticación/cifrado E2E (sin bincode::deserialize::<Message> sin autenticar)
+                let mut node = self.node.lock().await;
+                info!("[DNS Tunnel] Inyectando frame crudo autenticado de {} bytes", target_bytes.len());
+                let _ = node.inject_raw_payload(target_bytes).await;
             }
         }
 

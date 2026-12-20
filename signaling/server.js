@@ -45,7 +45,7 @@ app.get("/health", (_, res) => res.json({
 const rooms = new Map();
 const peers = new Map();
 
-const wss = new WebSocket.Server({ server });
+const wss = new WebSocket.Server({ server, maxPayload: 64 * 1024 });
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function send(ws, data) {
@@ -69,9 +69,10 @@ function broadcastToRoom(roomId, senderId, data) {
     }
 }
 
-function removePeer(peerId) {
+function removePeer(peerId, expectedWs) {
     const peer = peers.get(peerId);
     if (!peer) return;
+    if (expectedWs && peer.ws !== expectedWs) return;
     for (const rId of peer.rooms) {
         const room = rooms.get(rId);
         if (room) {
@@ -87,7 +88,13 @@ function removePeer(peerId) {
 // ── WebSocket ─────────────────────────────────────────────────────────────────
 wss.on("connection", (ws, req) => {
     // SEC-FIX M-3: Mandatory Token Authentication (Enforced only if configured)
-    const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    let url;
+    try {
+        url = new URL(req.url || "/", "http://localhost");
+    } catch {
+        ws.close(1008, "Invalid request URL");
+        return;
+    }
     const token = url.searchParams.get("token");
     const requiredToken = process.env.SIGNALING_TOKEN;
 
@@ -116,21 +123,28 @@ wss.on("connection", (ws, req) => {
         switch (type) {
             // ── Register peer (optionally in a room) ─────────────────────
             case "register": {
-                peerId = msg.peerId || crypto.randomUUID?.() || `peer_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+                const requestedPeerId = msg.peerId || crypto.randomUUID?.() || `peer_${Date.now()}_${Math.random().toString(36).slice(2)}`;
                 const initialRoomId = msg.roomId || "red-global-mesh";
-                
-                let peerEntry = peers.get(peerId);
+
+                const existing = peers.get(requestedPeerId);
+                if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket.OPEN) {
+                    send(ws, { type: "error", message: "peerId already connected" });
+                    return;
+                }
+
+                const room = getOrCreateRoom(initialRoomId);
+                if (!room.has(requestedPeerId) && room.size >= 500) {
+                    send(ws, { type: "error", message: "Room is full (max 500 peers)" });
+                    return;
+                }
+
+                peerId = requestedPeerId;
+                let peerEntry = existing;
                 if (!peerEntry) {
                     peerEntry = { ws, rooms: new Set(), registeredAt: Date.now() };
                     peers.set(peerId, peerEntry);
                 } else {
                     peerEntry.ws = ws;
-                }
-
-                const room = getOrCreateRoom(initialRoomId);
-                if (room.size >= 500) {
-                    send(ws, { type: "error", message: "Room is full (max 500 peers)" });
-                    return;
                 }
 
                 room.add(peerId);
@@ -159,6 +173,10 @@ wss.on("connection", (ws, req) => {
                 if (!targetRoom) return;
 
                 const room = getOrCreateRoom(targetRoom);
+                if (!room.has(peerId) && room.size >= 500) {
+                    send(ws, { type: "error", message: "Room is full (max 500 peers)" });
+                    return;
+                }
                 room.add(peerId);
                 peers.get(peerId).rooms.add(targetRoom);
 
@@ -263,12 +281,12 @@ wss.on("connection", (ws, req) => {
     });
 
     ws.on("close", () => {
-        if (peerId) removePeer(peerId);
+        if (peerId) removePeer(peerId, ws);
     });
 
     ws.on("error", (err) => {
         console.error(`[RED Signaling] WS error (${peerId || "unregistered"}):`, err.message);
-        if (peerId) removePeer(peerId);
+        if (peerId) removePeer(peerId, ws);
     });
 
     // Ping / pong to detect dead connections

@@ -238,6 +238,11 @@ impl SocialStore {
         }
     }
 
+    pub fn get_post(&self, post_id: &str) -> Option<SocialPost> {
+        let feed_list = self.feed.read().unwrap_or_else(|e| e.into_inner());
+        feed_list.iter().find(|p| p.id == post_id).cloned()
+    }
+
     pub fn delete_post(&self, post_id: &str) -> bool {
         let mut feed_list = self.feed.write().unwrap_or_else(|e| e.into_inner());
         let initial_len = feed_list.len();

@@ -166,24 +166,35 @@ public class RedNodeService extends Service {
 
             // Build tactical interactive notification
             Notification notification = buildForegroundNotification(null, -1, false);
+            boolean bootRestored = intent.getBooleanExtra("bootRestored", false);
 
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    // On Android 14+ (API 34): ALL types declared in the manifest's
-                    // foregroundServiceType MUST be passed here, or the OS throws
-                    // MissingForegroundServiceTypeException and kills the service.
-                    // specialUse is required because we added it to the manifest for
-                    // the 6-hour timeout exemption on Xiaomi HyperOS.
-                    startForeground(FOREGROUND_NOTIFICATION_ID, notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-                            | ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                            | ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                    int fgsType = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
+                    boolean hasNearby =
+                        checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                        || checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+                        || checkSelfPermission(android.Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED;
+                    if (hasNearby) {
+                        fgsType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
+                    }
+                    // Android 15 (API 35+) forbids starting DATA_SYNC FGS directly from BOOT_COMPLETED
+                    if (!(bootRestored && Build.VERSION.SDK_INT >= 35)) {
+                        fgsType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+                    }
+                    try {
+                        startForeground(FOREGROUND_NOTIFICATION_ID, notification, fgsType);
+                    } catch (SecurityException se) {
+                        Log.w(TAG, "FGS typed start failed (" + se.getMessage() + "), retrying SPECIAL_USE only");
+                        startForeground(FOREGROUND_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                    }
                 } else {
                     startForeground(FOREGROUND_NOTIFICATION_ID, notification);
                 }
             } catch (Exception e) {
                 Log.e(TAG, "Error starting foreground service: " + e.getMessage());
-                e.printStackTrace();
+                stopSelf();
+                return START_NOT_STICKY;
             }
 
             if (password == null || password.isEmpty() || password.equals("default_mobile_password")) {
@@ -320,8 +331,54 @@ public class RedNodeService extends Service {
      * Parses a new_message SSE event JSON payload and fires a heads-up notification.
      * Only fires if the app is not in the foreground (checked via ActivityManager).
      */
+    private boolean isAppInForeground() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return false;
+            java.util.List<android.app.ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
+            if (procs == null) return false;
+            String pkg = getPackageName();
+            for (android.app.ActivityManager.RunningAppProcessInfo p : procs) {
+                if (p.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+                        && pkg.equals(p.processName)) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    public static void silenceAlerts(Context context) {
+        if (context == null) return;
+        try {
+            context.getSharedPreferences("red_notif_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong("silenced_until_ms", System.currentTimeMillis() + 30 * 60 * 1000L)
+                    .apply();
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                for (android.service.notification.StatusBarNotification sbn : nm.getActiveNotifications()) {
+                    if (sbn.getId() != FOREGROUND_NOTIFICATION_ID) {
+                        nm.cancel(sbn.getId());
+                    }
+                }
+            }
+            Log.i(TAG, "Alerts silenced for 30 min and active non-FGS notifications cleared.");
+        } catch (Exception e) {
+            Log.w(TAG, "silenceAlerts error: " + e.getMessage());
+        }
+    }
+
     private void handleIncomingMessageEvent(String json) {
         try {
+            if (isAppInForeground()) {
+                return;
+            }
+            long silencedUntil = getSharedPreferences("red_notif_prefs", Context.MODE_PRIVATE)
+                    .getLong("silenced_until_ms", 0L);
+            if (System.currentTimeMillis() < silencedUntil) {
+                return;
+            }
             JSONObject obj = new JSONObject(json);
             String sender = obj.optString("sender_name", obj.optString("sender", "RED"));
             String senderHash = obj.optString("sender", obj.optString("sender_hash", ""));
@@ -329,6 +386,8 @@ public class RedNodeService extends Service {
             String conversationId = obj.optString("conversation_id", senderHash);
             String recipient = !senderHash.isEmpty() ? senderHash : conversationId;
             if (content.isEmpty()) return;
+
+            int notifId = notifIdCounter++;
 
             // Preview: truncate long messages
             String preview = content.length() > 120 ? content.substring(0, 120) + "…" : content;
@@ -343,7 +402,8 @@ public class RedNodeService extends Service {
             replyIntent.putExtra("conversation_id", conversationId);
             replyIntent.putExtra("sender", sender);
             replyIntent.putExtra("recipient", recipient);
-            int reqCode = recipient.hashCode() & 0xFFFF;
+            replyIntent.putExtra("notif_id", notifId);
+            int reqCode = notifId;
             PendingIntent replyPendingIntent = PendingIntent.getBroadcast(
                     this, reqCode, replyIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE
@@ -380,7 +440,7 @@ public class RedNodeService extends Service {
 
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) {
-                nm.notify(notifIdCounter++, nb.build());
+                nm.notify(notifId, nb.build());
             }
         } catch (Exception e) {
             Log.e(TAG, "handleIncomingMessageEvent parse error: " + e.getMessage());
@@ -588,16 +648,16 @@ public class RedNodeService extends Service {
         clientNotificationsEnabled.clear();
         nativeBleBuffers.clear();
 
-        // Stop Rust node in a background thread with a 3s timeout to avoid
-        // blocking onDestroy past the OS foreground service deadline.
+        // Gracefully stop Rust node WITHOUT wiping user data! (destroyNode is panic/duress only)
         if (RedNodePlugin.isNativeLoaded) {
-            final String dataDir = getFilesDir().getAbsolutePath() + "/red_node";
             Thread stopThread = new Thread(() -> {
                 try {
-                    RedNodePlugin.destroyNode(dataDir);
-                    Log.i(TAG, "Rust node destroyed cleanly.");
+                    RedNodePlugin.stopNode();
+                    Log.i(TAG, "Rust node stopped cleanly (user data preserved).");
+                } catch (UnsatisfiedLinkError e) {
+                    Log.w(TAG, "stopNode JNI unavailable in current libred_mobile.so; skipping wipe: " + e.getMessage());
                 } catch (Exception e) {
-                    Log.e(TAG, "Error destroying Rust node: " + e.getMessage());
+                    Log.e(TAG, "Error stopping Rust node: " + e.getMessage());
                 }
             }, "RedNodeStop");
             stopThread.setDaemon(true);

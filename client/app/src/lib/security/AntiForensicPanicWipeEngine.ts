@@ -8,7 +8,12 @@
 
 import { meshSosBeacon } from '../emergency/MeshSosBeaconEngine';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { pbkdf2 } from '@noble/hashes/pbkdf2.js';
+import { hexToBytes } from '@noble/hashes/utils.js';
 import { bytesToHex } from '../mesh/meshProtocol';
+import { duressWipe } from './DuressWipeEngine';
+
+const ANTI_FORENSIC_PBKDF2_ITERS = 210_000;
 
 export interface DuressConfig {
     isDuressPinConfigured: boolean;
@@ -66,13 +71,22 @@ export class AntiForensicPanicWipeEngine {
      */
     public setDuressPin(pin: string): boolean {
         if (!pin || typeof pin !== 'string' || pin.trim().length < 4) return false;
-        const safePin = pin.trim();
-        const pinBytes = new TextEncoder().encode(`red_duress_salt:${safePin}`);
-        const hashBytes = sha256(pinBytes);
-        this.config.duressPinHash = bytesToHex(hashBytes);
-        this.config.isDuressPinConfigured = true;
-        this.saveConfig();
-        return true;
+        try {
+            const safePin = pin.trim();
+            const salt = new Uint8Array(16);
+            if (!globalThis.crypto?.getRandomValues) return false;
+            globalThis.crypto.getRandomValues(salt);
+            const hashBytes = pbkdf2(sha256, new TextEncoder().encode(safePin), salt, {
+                c: ANTI_FORENSIC_PBKDF2_ITERS,
+                dkLen: 32,
+            });
+            this.config.duressPinHash = `pbkdf2_v1$${bytesToHex(salt)}$${bytesToHex(hashBytes)}`;
+            this.config.isDuressPinConfigured = true;
+            this.saveConfig();
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     /**
@@ -80,10 +94,30 @@ export class AntiForensicPanicWipeEngine {
      */
     public isDuressPin(pin: string): boolean {
         if (!pin || typeof pin !== 'string' || !this.config.isDuressPinConfigured || !this.config.duressPinHash) return false;
-        const safePin = pin.trim();
-        const pinBytes = new TextEncoder().encode(`red_duress_salt:${safePin}`);
-        const hashBytes = sha256(pinBytes);
-        return bytesToHex(hashBytes) === this.config.duressPinHash;
+        try {
+            const safePin = pin.trim();
+            if (this.config.duressPinHash.startsWith('pbkdf2_v1$')) {
+                const parts = this.config.duressPinHash.split('$');
+                if (parts.length !== 3) return false;
+                const salt = hexToBytes(parts[1]);
+                const expected = parts[2];
+                const hashBytes = pbkdf2(sha256, new TextEncoder().encode(safePin), salt, {
+                    c: ANTI_FORENSIC_PBKDF2_ITERS,
+                    dkLen: 32,
+                });
+                return bytesToHex(hashBytes) === expected;
+            }
+            // Legacy 1-round SHA-256 verification fallback (auto-migrates on match)
+            const pinBytes = new TextEncoder().encode(`red_duress_salt:${safePin}`);
+            const hashBytes = sha256(pinBytes);
+            if (bytesToHex(hashBytes) === this.config.duressPinHash) {
+                this.setDuressPin(safePin);
+                return true;
+            }
+            return false;
+        } catch {
+            return false;
+        }
     }
 
     /**
@@ -120,26 +154,12 @@ export class AntiForensicPanicWipeEngine {
             }
         }
 
-        // 2. Zeroización Criptográfica de Claves Maestras
+        // 2. Zeroización criptográfica integral delegada a DuressWipeEngine (localStorage, IDB vaults, Cache Storage, Keystore y Rust Sled)
         if (this.config.autoZeroizeMasterKeys && typeof window !== 'undefined') {
             try {
-                // Sobrescribir con ruido aleatorio antes de eliminar
-                const sensitiveKeys = [
-                    'red_identity_keypair',
-                    'red_master_seed_v1',
-                    'red_shamir_shares',
-                    'red_stego_vault_keys',
-                    'red_id_vault_credentials',
-                    'red_private_notes'
-                ];
-
-                sensitiveKeys.forEach(k => {
-                    const noise = new Uint8Array(256);
-                    if (window.crypto && window.crypto.getRandomValues) {
-                        window.crypto.getRandomValues(noise);
-                        localStorage.setItem(k, Array.from(noise).join(''));
-                    }
-                    localStorage.removeItem(k);
+                await duressWipe.executeZeroizeWipe({
+                    silent: true,
+                    preserveDecoySession: this.config.mountDecoyVault,
                 });
             } catch (e) {
                 console.error("[AntiForensic] Error zeroizing master keys:", e);

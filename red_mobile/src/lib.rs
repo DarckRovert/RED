@@ -57,6 +57,8 @@ static GLOBAL_API_STATE: std::sync::OnceLock<Arc<tokio::sync::Mutex<Option<api::
     std::sync::OnceLock::new();
 static GLOBAL_TOKIO_HANDLE: std::sync::OnceLock<tokio::runtime::Handle> =
     std::sync::OnceLock::new();
+static SHUTDOWN_TX: std::sync::OnceLock<std::sync::Mutex<Option<tokio::sync::watch::Sender<bool>>>> =
+    std::sync::OnceLock::new();
 
 #[no_mangle]
 pub extern "system" fn Java_f_red_app_RedNodePlugin_updateBatteryStatus(
@@ -169,6 +171,14 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_startNode(
             let _ = std::fs::write(panic_dir.join("PANIC_DUMP.txt"), format!("{}", info));
         }));
 
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        {
+            let slot = SHUTDOWN_TX.get_or_init(|| std::sync::Mutex::new(None));
+            if let Ok(mut guard) = slot.lock() {
+                *guard = Some(shutdown_tx);
+            }
+        }
+
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Runtime::new() {
                 Ok(r) => r,
@@ -180,10 +190,9 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_startNode(
             };
             let _ = GLOBAL_TOKIO_HANDLE.set(rt.handle().clone());
             rt.block_on(async {
-                match run_internal_node(data_dir.clone(), password_str).await {
+                match run_internal_node(data_dir.clone(), password_str, shutdown_rx).await {
                     Ok(_) => {
                         info!("Internal RED node exited cleanly");
-                        let _ = std::fs::write(data_dir.join("CRASH_DUMP.txt"), "Exited cleanly");
                     }
                     Err(e) => {
                         error!("Internal node crashed: {:?}", e);
@@ -201,12 +210,37 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_startNode(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_f_red_app_RedNodePlugin_stopNode(
+    _env: JNIEnv,
+    _class: JClass,
+) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(slot) = SHUTDOWN_TX.get() {
+            if let Ok(mut guard) = slot.lock() {
+                if let Some(tx) = guard.take() {
+                    let _ = tx.send(true);
+                }
+            }
+        }
+        NODE_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
+        info!("Graceful stopNode signal sent — user data preserved");
+    }));
+}
+
+#[no_mangle]
 pub extern "system" fn Java_f_red_app_RedNodePlugin_destroyNode(
     mut env: JNIEnv,
     _class: JClass,
     data_dir_jstr: JString,
 ) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(slot) = SHUTDOWN_TX.get() {
+            if let Ok(mut guard) = slot.lock() {
+                if let Some(tx) = guard.take() {
+                    let _ = tx.send(true);
+                }
+            }
+        }
         let data_dir_str: String = match env.get_string(&data_dir_jstr) {
             Ok(s) => s.into(),
             Err(e) => {
@@ -284,7 +318,11 @@ fn append_log(data_dir: &std::path::Path, msg: &str) {
     api::record_log_sync(level, "red_mobile::boot", msg);
 }
 
-async fn run_internal_node(data_dir: PathBuf, password_str: String) -> anyhow::Result<()> {
+async fn run_internal_node(
+    data_dir: PathBuf,
+    password_str: String,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) -> anyhow::Result<()> {
     let build_ts = env!("CARGO_PKG_VERSION");
     append_log(&data_dir, "=== RED NODE BOOT START ===");
     append_log(&data_dir, &format!("Build Version (SemVer): {}", build_ts));
@@ -582,8 +620,8 @@ async fn run_internal_node(data_dir: PathBuf, password_str: String) -> anyhow::R
         }
     });
 
-    // Keep runtime alive
-    loop {
-        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-    }
+    // Keep runtime alive until stopNode/destroyNode signals clean shutdown
+    let _ = shutdown_rx.wait_for(|&stopped| stopped).await;
+    info!("Shutdown signal received — flushing node cleanly (data preserved)");
+    Ok(())
 }

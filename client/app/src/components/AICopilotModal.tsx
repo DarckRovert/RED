@@ -341,7 +341,7 @@ export const AICopilotModal: React.FC = () => {
         }
 
         if (!raw && !qrCancelledByUserRef.current && typeof window !== "undefined") {
-            raw = window.prompt('Pega el JSON QR de emparejamiento (ej. {"url":"http://192.168.1.50:7860/v1","model":"gravity-enterprise","api_key":"..."})');
+            raw = window.prompt('Pega el JSON QR de emparejamiento (ej. {"url":"http://192.168.1.50:7860/v1","model":"local-gateway","api_key":"..."})');
         }
         if (!raw) return;
 

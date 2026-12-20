@@ -30,7 +30,7 @@ export interface SovereignEndpointConfig {
 }
 
 export const SOVEREIGN_PRESETS: SovereignEndpointConfig[] = [
-    { label: "⚡ Local AI Gateway (7860)", url: "http://127.0.0.1:7860/v1", modelName: "gravity-enterprise" },
+    { label: "⚡ Local AI Gateway (7860)", url: "http://127.0.0.1:7860/v1", modelName: "local-gateway" },
     { label: "🦙 Ollama (11434)", url: "http://127.0.0.1:11434", modelName: "qwen2.5:0.5b" },
     { label: "🖥️ LM Studio (1234)", url: "http://127.0.0.1:1234/v1", modelName: "local-model" },
     { label: "🍋 Lemonade Server (13305)", url: "http://127.0.0.1:13305/api/v1", modelName: "default" },
@@ -1286,7 +1286,7 @@ class ModelManagerClass {
             if (!/^https?:\/\/.+/i.test(url)) {
                 return { ok: false, error: 'El QR no contiene una URL http(s):// válida.' };
             }
-            const modelName = String(parsed?.model || parsed?.modelName || 'gravity-enterprise').trim();
+            const modelName = String(parsed?.model || parsed?.modelName || 'local-gateway').trim();
             const apiKey = String(parsed?.api_key || parsed?.apiKey || '').trim() || undefined;
             const endpoint: SovereignEndpointConfig = {
                 label: 'QR Field Gateway',

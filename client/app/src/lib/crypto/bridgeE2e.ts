@@ -197,6 +197,14 @@ export async function encryptBridgePayload(
     return out;
 }
 
+const VSE1_REPLAY_TTL_MS = 10 * 60 * 1000;
+const VSE1_REPLAY_MAX_ENTRIES = 4096;
+const vse1SeenNonces = new Map<string, number>();
+
+export function resetVse1ReplayCacheForTests(): void {
+    vse1SeenNonces.clear();
+}
+
 export async function decryptBridgePayload(
     container: Uint8Array,
     recipientX25519PrivHex: string,
@@ -205,6 +213,14 @@ export async function decryptBridgePayload(
 ): Promise<Uint8Array> {
     if (!isE2eContainer(container)) {
         throw new Error('Contenedor VSE1 inválido o truncado.');
+    }
+    const now = Date.now();
+    for (const [k, ts] of vse1SeenNonces.entries()) {
+        if (now - ts > VSE1_REPLAY_TTL_MS) vse1SeenNonces.delete(k);
+    }
+    const replayKey = bytesToHex(container.subarray(4, 48));
+    if (vse1SeenNonces.has(replayKey)) {
+        throw new Error('Contenedor VSE1 repetido (replay detectado).');
     }
     const privBytes = hexToBytes(String(recipientX25519PrivHex).trim());
     if (privBytes.length !== 32) {
@@ -227,5 +243,10 @@ export async function decryptBridgePayload(
         aesKey,
         ct as unknown as BufferSource
     );
+    if (vse1SeenNonces.size >= VSE1_REPLAY_MAX_ENTRIES) {
+        const oldestKey = vse1SeenNonces.keys().next().value;
+        if (oldestKey !== undefined) vse1SeenNonces.delete(oldestKey);
+    }
+    vse1SeenNonces.set(replayKey, now);
     return new Uint8Array(ptBuf);
 }

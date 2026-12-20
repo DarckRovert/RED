@@ -8,10 +8,24 @@
 
 import { RedAPI } from '../api';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { pbkdf2 } from '@noble/hashes/pbkdf2.js';
+import { hexToBytes } from '@noble/hashes/utils.js';
 import { bytesToHex } from '../mesh/meshProtocol';
 import { forensicBlackBox } from './ForensicBlackBoxEngine';
+import { indexedMediaVault } from '../storage/indexedMediaVault';
 
 const DURESS_PIN_STORAGE_KEY = 'red_duress_coercion_pin_hash_v1';
+const DURESS_PBKDF2_ITERS = 210_000;
+
+function randomSalt16(): Uint8Array {
+    const salt = new Uint8Array(16);
+    if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
+        globalThis.crypto.getRandomValues(salt);
+    } else {
+        throw new Error('CSPRNG no disponible para derivación de PIN de coacción.');
+    }
+    return salt;
+}
 
 export class DuressWipeEngine {
     private static instance: DuressWipeEngine | null = null;
@@ -30,9 +44,12 @@ export class DuressWipeEngine {
         if (!pin || typeof pin !== 'string' || pin.trim().length < 4) return;
         try {
             const safePin = pin.trim();
-            const pinBytes = new TextEncoder().encode(`red_duress_wipe_salt:${safePin}`);
-            const hashBytes = sha256(pinBytes);
-            localStorage.setItem(DURESS_PIN_STORAGE_KEY, bytesToHex(hashBytes));
+            const salt = randomSalt16();
+            const hashBytes = pbkdf2(sha256, new TextEncoder().encode(safePin), salt, {
+                c: DURESS_PBKDF2_ITERS,
+                dkLen: 32,
+            });
+            localStorage.setItem(DURESS_PIN_STORAGE_KEY, `pbkdf2_v1$${bytesToHex(salt)}$${bytesToHex(hashBytes)}`);
         } catch {}
     }
 
@@ -43,9 +60,25 @@ export class DuressWipeEngine {
             const stored = localStorage.getItem(DURESS_PIN_STORAGE_KEY);
             if (!stored) return false;
             const safePin = pin.trim();
+            if (stored.startsWith('pbkdf2_v1$')) {
+                const parts = stored.split('$');
+                if (parts.length !== 3) return false;
+                const salt = hexToBytes(parts[1]);
+                const expected = parts[2];
+                const hashBytes = pbkdf2(sha256, new TextEncoder().encode(safePin), salt, {
+                    c: DURESS_PBKDF2_ITERS,
+                    dkLen: 32,
+                });
+                return bytesToHex(hashBytes) === expected;
+            }
+            // Legacy 1-round SHA-256 verification fallback (auto-migrates on match)
             const pinBytes = new TextEncoder().encode(`red_duress_wipe_salt:${safePin}`);
             const hashBytes = sha256(pinBytes);
-            return stored === bytesToHex(hashBytes);
+            if (stored === bytesToHex(hashBytes)) {
+                this.setDuressPin(safePin);
+                return true;
+            }
+            return false;
         } catch {
             return false;
         }
@@ -108,10 +141,17 @@ export class DuressWipeEngine {
                 }
             } catch {}
 
-            // 2. Destrucción total de todas las bases de datos IndexedDB activas y de respaldo
+            // 2. Cerrar conexión activa del vault multimedia antes de borrar bases IndexedDB y Cache Storage
+            try {
+                await indexedMediaVault.closeDB(true).catch(() => {});
+            } catch {}
+
             try {
                 const activeAndLegacyDbs = [
                     'RED_MEDIA_VAULT_DB',
+                    'RED_KEYSTORE_FALLBACK_DB',
+                    'red_miniapp_outbox_v1',
+                    'red-sw-db',
                     'red_deaddrop_vault',
                     'red_dtn_storage_vault',
                     'red_offline_map_vault',
@@ -122,9 +162,40 @@ export class DuressWipeEngine {
                     'red_entorhinal_breadcrumbs_v1',
                     'red_hippocampal_engrams_v1'
                 ];
-                activeAndLegacyDbs.forEach(dbName => {
-                    try { window.indexedDB.deleteDatabase(dbName); } catch {}
-                });
+                if (window.indexedDB?.deleteDatabase) {
+                    await Promise.allSettled(
+                        activeAndLegacyDbs.map(
+                            (dbName) =>
+                                new Promise<void>((resolve) => {
+                                    let settled = false;
+                                    const done = () => {
+                                        if (!settled) {
+                                            settled = true;
+                                            resolve();
+                                        }
+                                    };
+                                    const timer = setTimeout(done, 1500);
+                                    try {
+                                        const req = window.indexedDB.deleteDatabase(dbName);
+                                        req.onsuccess = () => { clearTimeout(timer); done(); };
+                                        req.onerror = () => { clearTimeout(timer); done(); };
+                                        req.onblocked = () => { clearTimeout(timer); done(); };
+                                    } catch {
+                                        clearTimeout(timer);
+                                        done();
+                                    }
+                                })
+                        )
+                    );
+                }
+            } catch {}
+
+            // 2b. Purgar Cache Storage del Service Worker
+            try {
+                if (typeof caches !== 'undefined' && caches.keys) {
+                    const cacheKeys = await caches.keys();
+                    await Promise.allSettled(cacheKeys.map((k) => caches.delete(k)));
+                }
             } catch {}
 
             // 3. Purga nativa en plataforma móvil Capacitor (SecureStorage & RedNode daemon)

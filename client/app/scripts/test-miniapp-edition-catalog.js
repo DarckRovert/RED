@@ -24,7 +24,7 @@ console.log('\n── 1. Catálogo Público Limpio (sin código corporativo en r
 const builtinDir = path.join(CLIENT_APP, 'src/lib/miniapp/builtin');
 const builtinFiles = fs.readdirSync(builtinDir).filter(f => f.endsWith('.ts'));
 assert(builtinFiles.length === 4, `Exactamente 4 MiniApps públicas en builtin/ (encontradas: ${builtinFiles.length})`);
-assert(!builtinFiles.includes('vsSgafFieldApp.ts'), 'vsSgafFieldApp.ts ya no reside en el repo público');
+assert(!builtinFiles.some(f => /^vs[A-Z].*App\.ts$/i.test(f)), 'No hay bundles corporativos privados en el repo público');
 for (const f of builtinFiles) {
     const txt = fs.readFileSync(path.join(builtinDir, f), 'utf8');
     assert(!txt.includes('com.vegaysanchez'), `${f} libre de namespaces privados`);

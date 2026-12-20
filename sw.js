@@ -87,8 +87,19 @@ self.addEventListener('fetch', (event) => {
     const { request } = event;
     const url = new URL(request.url);
 
-    // Ignorar esquemas no soportados y peticiones externas de telemetría
+    // Ignorar esquemas no soportados, peticiones cross-origin y endpoints API/tiempo real privados
     if (request.method !== 'GET' || !url.protocol.startsWith('http')) {
+        return;
+    }
+    if (url.origin !== self.location.origin) {
+        return;
+    }
+    if (
+        url.pathname.startsWith('/api/') ||
+        url.pathname.startsWith('/v1/') ||
+        url.pathname.startsWith('/relay/') ||
+        url.pathname.startsWith('/local-signal')
+    ) {
         return;
     }
 
@@ -109,7 +120,11 @@ self.addEventListener('fetch', (event) => {
                         caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
                     }
                     return networkResponse;
-                }).catch(() => caches.match('/red_icon.png'));
+                }).catch(() =>
+                    request.destination === 'image'
+                        ? caches.match('/red_icon.png')
+                        : new Response('', { status: 504, statusText: 'Asset Unavailable Offline' })
+                );
             })
         );
         return;
@@ -156,7 +171,17 @@ self.addEventListener('fetch', (event) => {
 
 // ── Push Notifications ───────────────────────────────────────────────────────
 self.addEventListener('push', (event) => {
-    const data = event.data?.json() || {};
+    let data = {};
+    try {
+        if (event.data) {
+            data = event.data.json() || {};
+        }
+    } catch {
+        try {
+            const text = event.data?.text();
+            if (text) data = { body: text };
+        } catch {}
+    }
     event.waitUntil(
         self.registration.showNotification(data.title || 'RED — Mensaje nuevo', {
             body: data.body || '🔒 Mensaje cifrado recibido',

@@ -92,6 +92,14 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
         };
     }, [bridge, bundle.manifest.name]);
 
+    // Reload permissions whenever bundle.manifest.id changes without unmounting
+    useEffect(() => {
+        const entry = redAppRegistry.getApp(bundle.manifest.id);
+        const next = new Set(entry?.grantedPermissions || bundle.manifest.permissions);
+        setGrantedPermissions(next);
+        bridge.updateGrantedPermissions(next);
+    }, [bundle.manifest.id, bundle.manifest.permissions, bridge]);
+
     // Build Sandboxed HTML Blob URL on mount
     useEffect(() => {
         const url = RedAppBundleEngine.createBlobUrl(bundle);

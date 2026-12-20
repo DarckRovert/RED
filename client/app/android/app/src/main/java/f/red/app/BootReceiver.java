@@ -42,7 +42,11 @@ public class BootReceiver extends BroadcastReceiver {
                 }
                 Log.i(TAG, "✅ RedNodeService successfully launched post-boot.");
             } catch (Exception e) {
-                Log.e(TAG, "❌ Failed to start RedNodeService post-boot: " + e.getMessage(), e);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e instanceof android.app.ForegroundServiceStartNotAllowedException) {
+                    Log.w(TAG, "⚠️ Android restricted foreground service start on boot: " + e.getMessage());
+                } else {
+                    Log.e(TAG, "❌ Failed to start RedNodeService post-boot: " + e.getMessage(), e);
+                }
             }
         }
     }

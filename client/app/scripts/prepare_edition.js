@@ -6,8 +6,8 @@
  * en src/lib/miniapp/corporate/index.ts (gitignored).
  *
  * En edición "vs", copia las MiniApps corporativas activas desde el overlay privado
- * (por defecto F:\VS-SGAF\red_miniapps) hacia src/lib/miniapp/corporate/bundles/
- * y genera src/lib/miniapp/corporate/index.ts para la compilación corporativa.
+ * indicado explícitamente por --source=<dir> o RED_CORPORATE_OVERLAY_DIR hacia
+ * src/lib/miniapp/corporate/bundles/ y genera src/lib/miniapp/corporate/index.ts.
  */
 
 'use strict';
@@ -27,8 +27,8 @@ function parseArg(prefix) {
 
 const editionArg = (parseArg('--edition') || process.env.NEXT_PUBLIC_RED_EDITION || 'public').toLowerCase();
 const edition = editionArg === 'vs' ? 'vs' : 'public';
-const defaultSource = path.resolve(RED_ROOT, '..', 'VS-SGAF', 'red_miniapps');
-const sourceDir = path.resolve(parseArg('--source') || process.env.RED_CORPORATE_OVERLAY_DIR || defaultSource);
+const explicitSource = parseArg('--source') || process.env.RED_CORPORATE_OVERLAY_DIR || '';
+const sourceDir = explicitSource ? path.resolve(explicitSource) : '';
 
 function resetCorporateDir() {
     fs.rmSync(CORPORATE_DIR, { recursive: true, force: true });
@@ -71,6 +71,10 @@ export const CORPORATE_MINIAPP_BUNDLES: RedAppBundle[] = [];
 }
 
 function writeCorporateOverlay() {
+    if (!sourceDir) {
+        console.error('❌ [prepare_edition] Edición "vs" requiere --source=<dir> o la variable de entorno RED_CORPORATE_OVERLAY_DIR.');
+        process.exit(1);
+    }
     const manifestPath = path.join(sourceDir, 'manifest.json');
     if (!fs.existsSync(manifestPath)) {
         console.error(`❌ [prepare_edition] No se encontró overlay corporativo en: ${manifestPath}`);

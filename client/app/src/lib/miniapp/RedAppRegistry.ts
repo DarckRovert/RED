@@ -81,13 +81,12 @@ export class RedAppRegistry {
                     isBuiltin: true,
                 });
             } else {
-                // Update bundle content while preserving user permissions and merging newly added scopes
-                const mergedPerms = Array.from(
-                    new Set([...(existing.grantedPermissions || []), ...bundle.manifest.permissions])
-                );
+                // Update bundle content while preserving user-revoked permissions (never silently re-grant)
+                const allowedSet = new Set(bundle.manifest.permissions);
+                const preservedPerms = (existing.grantedPermissions || []).filter(p => allowedSet.has(p));
                 existing.manifest = bundle.manifest;
                 existing.bundle = bundle;
-                existing.grantedPermissions = mergedPerms;
+                existing.grantedPermissions = preservedPerms;
                 existing.isBuiltin = true;
             }
         });
@@ -108,15 +107,25 @@ export class RedAppRegistry {
     }
 
     public installApp(bundle: RedAppBundle, grantedPermissions?: RedPermissionScope[]): InstalledAppEntry {
+        const existing = this.apps.get(bundle.manifest.id);
+        if (existing?.isBuiltin) {
+            throw new Error(`No se puede sobrescribir la aplicación nativa '${bundle.manifest.id}'.`);
+        }
+        const safeManifest: RedAppManifest = {
+            ...bundle.manifest,
+            distribution: 'public',
+            exportable: true,
+        };
+        const safeBundle: RedAppBundle = { ...bundle, manifest: safeManifest };
         const entry: InstalledAppEntry = {
-            manifest: bundle.manifest,
-            bundle,
+            manifest: safeManifest,
+            bundle: safeBundle,
             installedAt: Date.now(),
             lastOpenedAt: Date.now(),
-            grantedPermissions: grantedPermissions || bundle.manifest.permissions,
+            grantedPermissions: grantedPermissions || safeManifest.permissions,
             isBuiltin: false,
         };
-        this.apps.set(bundle.manifest.id, entry);
+        this.apps.set(safeManifest.id, entry);
         this.saveToStorage();
         return entry;
     }
@@ -213,8 +222,13 @@ export class RedAppRegistry {
                 return { bundle: null as any, isValid: false, error: 'La versión de la aplicación debe seguir el formato SemVer (ej: 1.0.0).' };
             }
 
+            const safeManifest: RedAppManifest = {
+                ...manifest,
+                distribution: 'public',
+                exportable: true,
+            };
             return {
-                bundle: parsed.bundle,
+                bundle: { ...parsed.bundle, manifest: safeManifest },
                 isValid: true
             };
         } catch (e: any) {

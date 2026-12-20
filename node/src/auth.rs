@@ -74,7 +74,39 @@ pub async fn auth_middleware(
         .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
         .map(|ci| ci.0.ip().is_loopback())
         .unwrap_or(false);
-    if is_loopback {
+    let is_panic_wipe = path == "/api/settings/dms/panic_wipe";
+    if is_loopback && !is_panic_wipe {
+        let is_mutation = !matches!(
+            request.method().as_str(),
+            "GET" | "HEAD" | "OPTIONS"
+        );
+        if is_mutation {
+            let sfs = headers
+                .get("sec-fetch-site")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            let origin = headers
+                .get("origin")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            let origin_ok = origin.is_empty()
+                || origin == "capacitor://localhost"
+                || origin.starts_with("http://127.0.0.1")
+                || origin.starts_with("https://127.0.0.1")
+                || origin.starts_with("http://localhost")
+                || origin.starts_with("https://localhost");
+            if sfs == "cross-site" || !origin_ok {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({"error": "Cross-site loopback mutation blocked (CSRF)"})),
+                )
+                    .into_response();
+            }
+        }
         return next.run(request).await;
     }
 

@@ -18,6 +18,8 @@ use serde_json::json;
 use std::net::SocketAddr;
 use tracing::warn;
 
+const MAX_RATE_LIMIT_ENTRIES: usize = 10_000;
+
 /// Rate limiter state (token bucket per IP)
 #[derive(Clone)]
 pub struct RateLimiter {
@@ -50,6 +52,13 @@ impl RateLimiter {
     pub fn check(&self, key: &str) -> bool {
         let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
+
+        if map.len() >= MAX_RATE_LIMIT_ENTRIES && !map.contains_key(key) {
+            map.retain(|_, v| now.duration_since(v.window_start) < self.window * 2);
+            if map.len() >= MAX_RATE_LIMIT_ENTRIES {
+                return false;
+            }
+        }
 
         let entry = map.entry(key.to_string()).or_insert(BucketState {
             count: 0,
@@ -90,23 +99,37 @@ pub async fn rate_limit_middleware(
     let ip = addr.ip().to_string();
     let limit = if addr.ip().is_loopback() { 200 } else { 30 };
 
-    // We use a custom check with per-ip limit
+    // We use a custom check with per-ip limit and bounded map size
     let allowed = {
         let mut map = limiter.inner.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
-        let entry = map.entry(ip.clone()).or_insert(BucketState {
-            count: 0,
-            window_start: now,
-        });
-        if now.duration_since(entry.window_start) >= limiter.window {
-            entry.count = 0;
-            entry.window_start = now;
-        }
-        if entry.count < limit {
-            entry.count += 1;
-            true
+        if map.len() >= MAX_RATE_LIMIT_ENTRIES && !map.contains_key(&ip) {
+            map.retain(|_, v| now.duration_since(v.window_start) < limiter.window * 2);
+            if map.len() >= MAX_RATE_LIMIT_ENTRIES {
+                false
+            } else {
+                let entry = map.entry(ip.clone()).or_insert(BucketState {
+                    count: 0,
+                    window_start: now,
+                });
+                entry.count = 1;
+                true
+            }
         } else {
-            false
+            let entry = map.entry(ip.clone()).or_insert(BucketState {
+                count: 0,
+                window_start: now,
+            });
+            if now.duration_since(entry.window_start) >= limiter.window {
+                entry.count = 0;
+                entry.window_start = now;
+            }
+            if entry.count < limit {
+                entry.count += 1;
+                true
+            } else {
+                false
+            }
         }
     };
 

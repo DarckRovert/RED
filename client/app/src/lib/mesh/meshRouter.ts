@@ -54,6 +54,9 @@ import { globalShield } from '../network/GlobalShieldEngine';
 import { multipathBonding, MultipathBondingEngine } from './MultipathBondingEngine';
 import { loraTdmaScheduler } from './LoRaTdmaSchedulerEngine';
 import { isE2eContainer } from '../crypto/bridgeE2e';
+import { ed25519 } from '@noble/curves/ed25519.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { LamportMeshClockEngine } from './LamportMeshClockEngine';
 import { broadcastStormGuardEngine } from './BroadcastStormGuardEngine';
 import { tacticalMicroBurst } from './TacticalMicroBurstEngine';
@@ -946,6 +949,18 @@ class MeshRouter {
         x25519Key = localStorage.getItem('red_pqc_x25519_public_key') || '';
       }
 
+      const tsNow = Date.now();
+      let annSig: string | undefined;
+      if (typeof window !== 'undefined') {
+        try {
+          const privHex = (localStorage.getItem('red_private_key') || '').trim();
+          if (/^[0-9a-f]{64}$/i.test(privHex)) {
+            const msg = new TextEncoder().encode(`ID_ANN|${this.myIdentityHash}|${pubKey}|${kyberKey}|${x25519Key}|${tsNow}`);
+            annSig = bytesToHex(ed25519.sign(msg, hexToBytes(privHex)));
+          }
+        } catch {}
+      }
+
       const payloadObj = {
         type: 'IDENTITY_ANNOUNCE',
         payload: {
@@ -957,7 +972,8 @@ class MeshRouter {
           short_id: shortId,
           bio: bio,
           phone_number: phone,
-          timestamp: Date.now(),
+          timestamp: tsNow,
+          sig: annSig,
           capabilities: {
             is_gateway: this.hasInternetAccess,
             has_internet: this.hasInternetAccess,
@@ -1005,6 +1021,18 @@ class MeshRouter {
         x25519Key = localStorage.getItem('red_pqc_x25519_public_key') || '';
       }
 
+      const tsResp = Date.now();
+      let respSig: string | undefined;
+      if (typeof window !== 'undefined') {
+        try {
+          const privHex = (localStorage.getItem('red_private_key') || '').trim();
+          if (/^[0-9a-f]{64}$/i.test(privHex)) {
+            const msg = new TextEncoder().encode(`ID_ANN|${this.myIdentityHash}|${pubKey}|${kyberKey}|${x25519Key}|${tsResp}`);
+            respSig = bytesToHex(ed25519.sign(msg, hexToBytes(privHex)));
+          }
+        } catch {}
+      }
+
       const payloadObj = {
         type: 'IDENTITY_RESPONSE',
         payload: {
@@ -1014,7 +1042,8 @@ class MeshRouter {
           kyber_public_key: kyberKey || undefined,
           x25519_public_key: x25519Key || undefined,
           short_id: shortId,
-          timestamp: Date.now(),
+          timestamp: tsResp,
+          sig: respSig,
           capabilities: {
             is_gateway: this.hasInternetAccess,
             has_internet: this.hasInternetAccess,
@@ -1721,7 +1750,7 @@ class MeshRouter {
               ttl: 10,
               flags: 0,
               timestamp: (parsed.timestamp ? (parsed.timestamp > 1e11 ? parsed.timestamp : parsed.timestamp * 1000) : Date.now()),
-              nonce: parsed.id || (`nonce_${Date.now()}_${typeof crypto !== 'undefined' && crypto.getRandomValues ? Array.from(crypto.getRandomValues(new Uint8Array(4))).map(b => b.toString(16).padStart(2, '0')).join('') : Date.now().toString(36)}`),
+              nonce: parsed.id || (`det_${bytesToHex(sha256(cleanRaw)).slice(0, 32)}`),
               payload: cleanRaw,
             };
           }
@@ -1860,7 +1889,8 @@ class MeshRouter {
             packet.isPqcEncrypted = true;
             console.log(`[MeshRouter] 🔓 Authenticated & Decrypted NIST ML-KEM-768 PQC container (${decryptedBytes.length} bytes) from ${packet.sender.slice(0, 8)}`);
           } else {
-            console.warn('[MeshRouter] Received PQC packet but no local private hybrid keys available for decapsulation');
+            console.warn('[MeshRouter] Received PQC packet but no local private hybrid keys available for decapsulation — dropping');
+            return;
           }
         } catch (pqcDecErr) {
           console.error('[MeshRouter] ❌ PQC decapsulation / authentication failed:', pqcDecErr);
@@ -1948,24 +1978,27 @@ class MeshRouter {
           ackNonce = parsed.payload.nonce;
           ackMessageId = parsed.payload.message_id;
 
+          const ackSenderCanonical = this.getCanonicalId(packet.sender);
           if (ackNonce) {
-            dtnStorage.remove(ackNonce);
-            // Refuerzo PAM en STDP 3-Factores ante entrega exitosa confirmada
-            try {
-              dtnMushroomBody.applyDopaminergicNeuromodulation('PAM', 0.40, 'lora_ch_0');
-            } catch {}
+            const removedAck = dtnStorage.removeIfRecipient(ackNonce, ackSenderCanonical);
+            if (removedAck) {
+              // Refuerzo PAM en STDP 3-Factores ante entrega exitosa confirmada
+              try {
+                dtnMushroomBody.applyDopaminergicNeuromodulation('PAM', 0.40, 'lora_ch_0');
+              } catch {}
+            }
             // Handle bonded packet ACK: remove parent bundle if shard was ACKed
             const bondPrefix = ackNonce.replace(/_s\d+$/, '');
             if (bondPrefix !== ackNonce) {
-              dtnStorage.remove(bondPrefix);
+              dtnStorage.removeIfRecipient(bondPrefix, ackSenderCanonical);
             }
-            console.log(`[MeshRouter] ✅ Received DELIVERY_ACK for nonce ${ackNonce.slice(0, 8)} — cleared from DTN storage`);
+            console.log(`[MeshRouter] ✅ Received DELIVERY_ACK for nonce ${ackNonce.slice(0, 8)} (verified=${removedAck})`);
           }
           if (ackMessageId && ackMessageId !== ackNonce) {
-            dtnStorage.remove(ackMessageId);
+            dtnStorage.removeIfRecipient(ackMessageId, ackSenderCanonical);
             const bondPrefixMsg = ackMessageId.replace(/_s\d+$/, '');
             if (bondPrefixMsg !== ackMessageId) {
-              dtnStorage.remove(bondPrefixMsg);
+              dtnStorage.removeIfRecipient(bondPrefixMsg, ackSenderCanonical);
             }
           }
 
@@ -2045,18 +2078,56 @@ class MeshRouter {
           const idData = parsed.payload;
           if (idData?.identity_hash) {
             const peerHash = idData.identity_hash;
+            const packetSenderNorm = this.getCanonicalId(packet.sender || '');
+            const peerHashNorm = this.getCanonicalId(peerHash);
+            if (packetSenderNorm.length === 64 && peerHashNorm.length === 64 && packetSenderNorm !== peerHashNorm) {
+              console.warn(`[MeshRouter] Rejected spoofed ${parsed.type}: sender ${packetSenderNorm.slice(0, 8)} != payload ${peerHashNorm.slice(0, 8)}`);
+              return;
+            }
             const peerName = idData.display_name || `Operador ${peerHash.slice(0, 6)}`;
             const peerPk = idData.public_key;
             const peerKyberPk = idData.kyber_public_key || idData.kyberPublicKeyHex;
             const peerX25519Pk = idData.x25519_public_key || idData.x25519PublicKeyHex;
+            const existingPeer = this.peers.get(peerHashNorm) || this.peers.get(peerHash);
+            const pinnedPk = (existingPeer?.publicKey || '').trim();
+            const isValidSig = (() => {
+              if (!idData.sig || typeof idData.sig !== 'string' || !/^[0-9a-f]{128}$/i.test(idData.sig)) return false;
+              const verifyPk = (/^[0-9a-f]{64}$/i.test(pinnedPk) ? pinnedPk : String(peerPk || '').trim());
+              if (!/^[0-9a-f]{64}$/i.test(verifyPk)) return false;
+              try {
+                const msg = new TextEncoder().encode(`ID_ANN|${peerHash}|${peerPk || ''}|${peerKyberPk || ''}|${peerX25519Pk || ''}|${idData.timestamp || ''}`);
+                return ed25519.verify(hexToBytes(idData.sig), msg, hexToBytes(verifyPk));
+              } catch {
+                return false;
+              }
+            })();
+            // Never allow silent overwrite of a pinned peer's publicKey or PQC keys without valid Ed25519 signature
+            let safePeerPk = peerPk;
+            let safeKyberPk = peerKyberPk;
+            let safeX25519Pk = peerX25519Pk;
+            if (existingPeer && pinnedPk) {
+              if (peerPk && peerPk.toLowerCase() !== pinnedPk.toLowerCase()) {
+                console.warn(`[MeshRouter] Blocked unverified publicKey rotation for ${peerHashNorm.slice(0, 8)}`);
+                return;
+              }
+              safePeerPk = pinnedPk;
+              const existingAny = existingPeer as any;
+              const changingKyber = Boolean(peerKyberPk && existingAny.kyberPublicKey && peerKyberPk !== existingAny.kyberPublicKey);
+              const changingX25519 = Boolean(peerX25519Pk && existingAny.x25519PublicKey && peerX25519Pk !== existingAny.x25519PublicKey);
+              if ((changingKyber || changingX25519) && !isValidSig) {
+                console.warn(`[MeshRouter] Blocked unsigned PQC key rotation for ${peerHashNorm.slice(0, 8)}`);
+                safeKyberPk = existingAny.kyberPublicKey;
+                safeX25519Pk = existingAny.x25519PublicKey;
+              }
+            }
             const isGateway = !!(idData.capabilities?.is_gateway || idData.is_gateway);
             const hasInternet = !!(idData.capabilities?.has_internet || idData.has_internet);
 
             if (fromTransportId) {
-              this.bindDeviceToCanonical(fromTransportId, peerHash, peerName, peerPk);
+              this.bindDeviceToCanonical(fromTransportId, peerHash, peerName, safePeerPk);
             }
-            this.bindDeviceToCanonical(packet.sender, peerHash, peerName, peerPk);
-            this.updatePeer(peerHash, transportType || 'ble', undefined, peerHash, peerName, peerPk, isGateway, hasInternet, peerKyberPk, peerX25519Pk);
+            this.bindDeviceToCanonical(packet.sender, peerHash, peerName, safePeerPk);
+            this.updatePeer(peerHash, transportType || 'ble', undefined, peerHash, peerName, safePeerPk, isGateway, hasInternet, safeKyberPk, safeX25519Pk);
 
             // Mesh contact isolation: ONLY update metadata if the peer already exists in contacts.
             // If the peer is unknown, they are registered exclusively in meshRouter.peers (Radar/topology).

@@ -20,8 +20,9 @@ import {
 import { redPaymentGateway } from './RedPaymentGatewayEngine';
 import { meshRouter } from '../mesh/meshRouter';
 import { encode, createPacket } from '../mesh/meshProtocol';
+import { ed25519 } from '@noble/curves/ed25519.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { DeviceKeyVault } from '../crypto/deviceKeyVault';
 import {
     decryptBridgePayload,
@@ -189,10 +190,10 @@ export class RedSDKBridge {
                             }
                             const resData = parsed.result ?? parsed.payload;
                             if (
+                                wasE2e &&
                                 resData &&
                                 typeof resData === 'object' &&
-                                typeof resData.x25519_pub_hex === 'string' &&
-                                (wasE2e || !getPeerX25519Key(senderNorm || String(resData.central_did || '')))
+                                typeof resData.x25519_pub_hex === 'string'
                             ) {
                                 setPeerX25519Key(packet.sender || resData.central_did || '', resData.x25519_pub_hex);
                             }
@@ -208,8 +209,11 @@ export class RedSDKBridge {
                         } else if (parsed.type === 'APP_RPC_CHUNK' && parsed.reqId) {
                             const key = String(parsed.reqId);
                             const pendingCheck = this.pendingRpcRequests.get(key);
+                            if (!pendingCheck) {
+                                return;
+                            }
                             const senderNorm = String(packet.sender || '').replace(/^did:red:/i, '').split(':')[0].trim().toLowerCase();
-                            if (pendingCheck && pendingCheck.targetDid && senderNorm && senderNorm !== pendingCheck.targetDid) {
+                            if (pendingCheck.targetDid && senderNorm && senderNorm !== pendingCheck.targetDid) {
                                 return;
                             }
                             if (!wasE2e && senderNorm && getPeerX25519Key(senderNorm)) {
@@ -219,11 +223,18 @@ export class RedSDKBridge {
                             for (const [ck, cv] of this.rpcChunks.entries()) {
                                 if (nowMs - cv.ts > 60_000) this.rpcChunks.delete(ck);
                             }
+                            if (this.rpcChunks.size >= 128 && !this.rpcChunks.has(key)) {
+                                return;
+                            }
                             const totalChunks = Number(parsed.total || 1);
                             if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 64) {
                                 return;
                             }
-                            const entry = this.rpcChunks.get(key) || {
+                            const existingChunk = this.rpcChunks.get(key);
+                            if (existingChunk && existingChunk.total !== totalChunks) {
+                                return;
+                            }
+                            const entry = existingChunk || {
                                 total: totalChunks,
                                 parts: new Array(totalChunks).fill(''),
                                 ts: nowMs,
@@ -240,10 +251,10 @@ export class RedSDKBridge {
                                     const joined = JSON.parse(entry.parts.join(''));
                                     const jRes = joined.result ?? joined.payload ?? joined;
                                     if (
+                                        wasE2e &&
                                         jRes &&
                                         typeof jRes === 'object' &&
-                                        typeof jRes.x25519_pub_hex === 'string' &&
-                                        (wasE2e || !getPeerX25519Key(senderNorm || String(jRes.central_did || '')))
+                                        typeof jRes.x25519_pub_hex === 'string'
                                     ) {
                                         setPeerX25519Key(packet.sender || jRes.central_did || '', jRes.x25519_pub_hex);
                                     }
@@ -282,11 +293,8 @@ export class RedSDKBridge {
         if (!event.source) {
             return;
         }
-        if (this.iframeWindow && event.source !== this.iframeWindow) {
+        if (!this.iframeWindow || event.source !== this.iframeWindow) {
             return;
-        }
-        if (!this.iframeWindow && typeof (event.source as Window).postMessage === 'function') {
-            this.iframeWindow = event.source as Window;
         }
 
         const req = data as RedIPCRequest;
@@ -321,28 +329,22 @@ export class RedSDKBridge {
 
             case 'identity.signData': {
                 this.requirePermission('identity');
-                const dataToSign: string = params?.data || '';
+                const dataToSign: string = String(params?.data ?? '');
                 const ts = Date.now();
-                const privateKey = this.getOrCreateSigningKey();
-
                 const encoder = new TextEncoder();
-                const keyMaterial = await crypto.subtle.importKey(
-                    'raw',
-                    encoder.encode(privateKey),
-                    { name: 'HMAC', hash: 'SHA-256' },
-                    false,
-                    ['sign']
-                );
+                const privSeed = sha256(encoder.encode(`red_ed25519_app:${this.manifest.id}:${this.getOrCreateSigningKey()}`));
+                const pubBytes = ed25519.getPublicKey(privSeed);
                 const msgBytes = encoder.encode(`${this.context.userDid}:${ts}:${dataToSign}`);
-                const rawSig = await crypto.subtle.sign('HMAC', keyMaterial, msgBytes);
-                const sigHex = Array.from(new Uint8Array(rawSig))
-                    .map(b => b.toString(16).padStart(2, '0')).join('');
+                const sigBytes = ed25519.sign(msgBytes, privSeed);
+                const sigHex = bytesToHex(sigBytes);
+                const pubHex = bytesToHex(pubBytes);
                 return {
-                    signature: `ed25519_hmac_sha256:${sigHex}`,
+                    signature: `ed25519:${sigHex}`,
+                    publicKey: pubHex,
                     signerDid: this.context.userDid,
                     timestamp: ts,
                     payload: dataToSign,
-                    algorithm: 'hmac-sha256',
+                    algorithm: 'ed25519',
                 };
             }
 
@@ -350,18 +352,36 @@ export class RedSDKBridge {
                 this.requirePermission('identity');
                 const { signature, payload: sigPayloadRaw, data: sigDataRaw, timestamp: sigTs, signerPublicKey, publicKey, signerDid } = params || {};
                 const sigPayload = sigPayloadRaw ?? sigDataRaw;
-                if (!signature || !sigPayload) return { valid: false, timestamp: Date.now() };
+                if (!signature || sigPayload === undefined || sigPayload === null) return { valid: false, timestamp: Date.now() };
                 try {
+                    const enc = new TextEncoder();
+                    const effectiveSignerDid = signerDid || this.context.userDid;
+                    if (typeof signature === 'string' && signature.startsWith('ed25519:')) {
+                        const sigHex = signature.slice('ed25519:'.length).trim();
+                        const providedPub = String(signerPublicKey ?? publicKey ?? '').trim();
+                        if (!/^[0-9a-f]{128}$/i.test(sigHex) || !/^[0-9a-f]{64}$/i.test(providedPub)) {
+                            return { valid: false, timestamp: Date.now(), reason: 'malformed_ed25519' };
+                        }
+                        const sigBytes = hexToBytes(sigHex);
+                        const pubBytes = hexToBytes(providedPub);
+                        const primaryMsg = sigTs ? `${effectiveSignerDid}:${sigTs}:${sigPayload}` : String(sigPayload);
+                        let valid = ed25519.verify(sigBytes, enc.encode(primaryMsg), pubBytes);
+                        if (!valid && sigTs) {
+                            valid = ed25519.verify(sigBytes, enc.encode(String(sigPayload)), pubBytes);
+                        }
+                        return { valid, signerDid: effectiveSignerDid, algorithm: 'ed25519', timestamp: Date.now() };
+                    }
                     if (signature.startsWith('ed25519_hmac_sha256:') || signature.startsWith('hmac_sha256:')) {
+                        // Legacy HMAC verification allowed ONLY for local host's own secret key — never with a public key!
+                        const providedPub = signerPublicKey ?? publicKey;
+                        if (providedPub && providedPub !== this.context.publicKey) {
+                            return { valid: false, timestamp: Date.now(), reason: 'third_party_hmac_forbidden' };
+                        }
                         const prefix = signature.startsWith('ed25519_hmac_sha256:') ? 'ed25519_hmac_sha256:' : 'hmac_sha256:';
                         const privateKey = this.getOrCreateSigningKey();
-                        const providedPub = signerPublicKey ?? publicKey;
-                        const expectedKey = (!providedPub || providedPub === this.context.publicKey) ? privateKey : providedPub;
-                        const effectiveSignerDid = signerDid || this.context.userDid;
-                        const enc = new TextEncoder();
                         const vKey = await crypto.subtle.importKey(
                             'raw',
-                            enc.encode(expectedKey),
+                            enc.encode(privateKey),
                             { name: 'HMAC', hash: 'SHA-256' },
                             false,
                             ['verify']
@@ -374,7 +394,7 @@ export class RedSDKBridge {
                         if (!valid && sigTs) {
                             valid = await crypto.subtle.verify('HMAC', vKey, sigBytes, enc.encode(String(sigPayload)));
                         }
-                        return { valid, signerDid: effectiveSignerDid, algorithm: 'hmac-sha256', timestamp: Date.now() };
+                        return { valid, signerDid: effectiveSignerDid, algorithm: 'hmac-sha256-local', timestamp: Date.now() };
                     }
                     return { valid: false, timestamp: Date.now(), reason: 'unknown_signature_scheme' };
                 } catch {
@@ -616,7 +636,7 @@ export class RedSDKBridge {
                     const { Capacitor } = await import('@capacitor/core');
                     if (Capacitor.isNativePlatform()) {
                         const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
-                        const safeFolder = String(params?.folder || 'RED_Exports').replace(/[^a-zA-Z0-9._-]/g, '_') || 'RED_Exports';
+                        const safeFolder = String(params?.folder || 'RED_Exports').replace(/[^a-zA-Z0-9_-]/g, '_') || 'RED_Exports';
                         const docRes = await Filesystem.writeFile({
                             path: `${safeFolder}/${safeName}`,
                             data: content,

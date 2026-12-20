@@ -75,7 +75,9 @@ public class RedNodePlugin extends Plugin {
     }
 
     public static native void startNode(String dataDir, String password);
-    // SEC-FIX C-3: destroyNode — wipes all data directories via Rust JNI.
+    // Graceful shutdown without wiping user data (used by RedNodeService.onDestroy)
+    public static native void stopNode();
+    // SEC-FIX C-3: destroyNode — wipes all data directories via Rust JNI (panic/duress only).
     public static native void destroyNode(String dataDir);
     public static native void injectBlePayload(byte[] payload, String fromDevice);
 
@@ -824,26 +826,51 @@ public class RedNodePlugin extends Plugin {
      * Retorna la ubicación óptima para descargar el APK: almacenamiento de caché externo
      * (accesible por PackageInstaller sin restricciones SELinux en Android 14/15) con fallback a caché interno.
      */
+    private String sanitizeApkFileName(String rawName) {
+        String base = new File(rawName == null ? "red_update.apk" : rawName).getName();
+        if (!base.matches("^[a-zA-Z0-9._-]+\\.apk$")) {
+            throw new SecurityException("Nombre de archivo APK inválido: " + base);
+        }
+        return base;
+    }
+
+    private void validateHttpsPublicUrl(URL target) throws Exception {
+        if (!"https".equalsIgnoreCase(target.getProtocol())) {
+            throw new SecurityException("Solo se permiten descargas OTA sobre HTTPS.");
+        }
+        String host = target.getHost();
+        if (host == null || host.trim().isEmpty()) {
+            throw new SecurityException("Host OTA vacío.");
+        }
+        InetAddress addr = InetAddress.getByName(host);
+        if (addr.isLoopbackAddress() || addr.isAnyLocalAddress() || addr.isLinkLocalAddress()
+                || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {
+            throw new SecurityException("Host OTA no permitido (dirección privada/local).");
+        }
+    }
+
     private File getOptimalApkFile(String fileName) {
+        String safeName = sanitizeApkFileName(fileName);
         File ext = getContext().getExternalCacheDir();
         if (ext != null && (ext.exists() || ext.mkdirs()) && ext.canWrite()) {
-            return new File(ext, fileName);
+            return new File(ext, safeName);
         }
-        return new File(getContext().getCacheDir(), fileName);
+        return new File(getContext().getCacheDir(), safeName);
     }
 
     /**
      * Localiza un APK en caché comprobando tanto almacenamiento externo como interno.
      */
     private File locateCachedApk(String fileName) {
+        String safeName = sanitizeApkFileName(fileName);
         File ext = getContext().getExternalCacheDir();
         if (ext != null) {
-            File extFile = new File(ext, fileName);
+            File extFile = new File(ext, safeName);
             if (extFile.exists() && extFile.length() > 1024 * 1024) {
                 return extFile;
             }
         }
-        File intFile = new File(getContext().getCacheDir(), fileName);
+        File intFile = new File(getContext().getCacheDir(), safeName);
         if (intFile.exists() && intFile.length() > 1024 * 1024) {
             return intFile;
         }
@@ -980,6 +1007,13 @@ public class RedNodePlugin extends Plugin {
             return;
         }
         String fileName = call.getString("fileName", "red_update.apk");
+        final String safeFileName;
+        try {
+            safeFileName = sanitizeApkFileName(fileName);
+        } catch (SecurityException se) {
+            call.reject(se.getMessage());
+            return;
+        }
 
         downloadExecutor.execute(() -> {
             InputStream in = null;
@@ -987,13 +1021,14 @@ public class RedNodePlugin extends Plugin {
             HttpURLConnection conn = null;
             try {
                 URL url = new URL(urlString);
+                validateHttpsPublicUrl(url);
                 int redirects = 0;
                 int responseCode;
 
-                // Bucle de redirecciones multinivel (GitHub Releases -> S3/Azure CDN)
+                // Bucle de redirecciones multinivel (GitHub Releases -> S3/Azure CDN), estrictamente HTTPS y no-privado
                 while (true) {
                     conn = (HttpURLConnection) url.openConnection();
-                    conn.setInstanceFollowRedirects(true);
+                    conn.setInstanceFollowRedirects(false);
                     conn.setConnectTimeout(20000);
                     conn.setReadTimeout(30000);
                     conn.setRequestProperty("User-Agent", "RED-Mobile-Updater");
@@ -1013,7 +1048,8 @@ public class RedNodePlugin extends Plugin {
                         if (newUrl == null || newUrl.isEmpty()) {
                             throw new Exception("Cabecera de redirección Location vacía");
                         }
-                        url = new URL(newUrl);
+                        url = new URL(url, newUrl);
+                        validateHttpsPublicUrl(url);
                         continue;
                     }
                     break;
@@ -1024,7 +1060,7 @@ public class RedNodePlugin extends Plugin {
                 }
 
                 long totalBytes = conn.getContentLengthLong();
-                File targetFile = getOptimalApkFile(fileName);
+                File targetFile = getOptimalApkFile(safeFileName);
                 if (targetFile.exists()) {
                     targetFile.delete();
                 }
@@ -2279,10 +2315,6 @@ public class RedNodePlugin extends Plugin {
                 conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain,*/*;q=0.8");
                 conn.setRequestProperty("Accept-Language", "es-ES,es;q=0.9,en;q=0.8");
 
-                if (conn instanceof javax.net.ssl.HttpsURLConnection) {
-                    ((javax.net.ssl.HttpsURLConnection) conn).setHostnameVerifier((hostname, session) -> true);
-                }
-
                 if (headersObj != null) {
                     java.util.Iterator<String> keys = headersObj.keys();
                     while (keys.hasNext()) {
@@ -2320,9 +2352,6 @@ public class RedNodePlugin extends Plugin {
                     conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Mobile; Android 14; RED Sovereign Browser)");
                     conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain,*/*;q=0.8");
                     conn.setRequestProperty("Accept-Language", "es-ES,es;q=0.9,en;q=0.8");
-                    if (conn instanceof javax.net.ssl.HttpsURLConnection) {
-                        ((javax.net.ssl.HttpsURLConnection) conn).setHostnameVerifier((hostname, session) -> true);
-                    }
                     statusCode = conn.getResponseCode();
                     statusMessage = conn.getResponseMessage();
                     redirects++;

@@ -8,6 +8,11 @@
  */
 
 import { Capacitor } from "@capacitor/core";
+import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+
+const PIN_PBKDF2_ITERS = 210_000;
 
 export type BiometricTimeout = "immediate" | "1m" | "5m" | "15m" | "off";
 
@@ -451,24 +456,58 @@ export class BiometricLockEngine {
         };
     }
 
-    public static async computePinHash(key: string, pin: string): Promise<string> {
+    public static async computePinHash(key: string, pin: string, existingSaltHex?: string): Promise<string> {
         const clean = pin.trim();
-        const salt = `red_pin_salt_${key}_v86`;
-        if (typeof window !== "undefined" && window.crypto && window.crypto.subtle) {
+        const saltBytes = existingSaltHex && /^[0-9a-f]{32}$/i.test(existingSaltHex)
+            ? hexToBytes(existingSaltHex)
+            : (() => {
+                const s = new Uint8Array(16);
+                if (typeof globalThis === "undefined" || !globalThis.crypto?.getRandomValues) {
+                    throw new Error("CSPRNG no disponible para derivar hash de PIN.");
+                }
+                globalThis.crypto.getRandomValues(s);
+                return s;
+            })();
+        const saltHex = bytesToHex(saltBytes);
+        const enc = new TextEncoder();
+        const keyInput = enc.encode(`${key}:${clean}`);
+
+        if (typeof globalThis !== "undefined" && globalThis.crypto?.subtle?.importKey && globalThis.crypto?.subtle?.deriveBits) {
             try {
-                const data = new TextEncoder().encode(`${salt}:${clean}`);
-                const hashBuffer = await window.crypto.subtle.digest("SHA-256", data);
-                return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, "0")).join("");
+                const baseKey = await globalThis.crypto.subtle.importKey(
+                    "raw",
+                    keyInput as unknown as BufferSource,
+                    { name: "PBKDF2" },
+                    false,
+                    ["deriveBits"]
+                );
+                const bits = await globalThis.crypto.subtle.deriveBits(
+                    {
+                        name: "PBKDF2",
+                        hash: "SHA-256",
+                        salt: saltBytes as unknown as BufferSource,
+                        iterations: PIN_PBKDF2_ITERS,
+                    },
+                    baseKey,
+                    256
+                );
+                return `pbkdf2_v1$${saltHex}$${bytesToHex(new Uint8Array(bits))}`;
             } catch {}
         }
-        // Deterministic fallback for environments without subtle crypto
-        let h = 0x811c9dc5;
-        const str = `${salt}:${clean}`;
-        for (let i = 0; i < str.length; i++) {
-            h ^= str.charCodeAt(i);
-            h = Math.imul(h, 0x01000193);
-        }
-        return `fb_${(h >>> 0).toString(16)}`;
+
+        // Pure JS cryptographic fallback (PBKDF2-SHA256 210k iter — never FNV-1a!)
+        const derived = pbkdf2(sha256, keyInput, saltBytes, {
+            c: PIN_PBKDF2_ITERS,
+            dkLen: 32,
+        });
+        return `pbkdf2_v1$${saltHex}$${bytesToHex(derived)}`;
+    }
+
+    private static async computeLegacySha256PinHash(key: string, pin: string): Promise<string> {
+        const clean = pin.trim();
+        const salt = `red_pin_salt_${key}_v86`;
+        const data = new TextEncoder().encode(`${salt}:${clean}`);
+        return bytesToHex(sha256(data));
     }
 
     public static async hasSecurePin(key: string): Promise<boolean> {
@@ -522,10 +561,25 @@ export class BiometricLockEngine {
 
                 const expectedHash = localStorage.getItem(`red_pin_hash_${key}`);
                 if (expectedHash) {
-                    const candidateHash = await this.computePinHash(key, clean);
-                    if (candidateHash === expectedHash.trim()) {
-                        sessionStorage.setItem(key, clean);
-                        return true;
+                    const trimmed = expectedHash.trim();
+                    if (trimmed.startsWith("pbkdf2_v1$")) {
+                        const parts = trimmed.split("$");
+                        if (parts.length === 3) {
+                            const candidateHash = await this.computePinHash(key, clean, parts[1]);
+                            if (candidateHash === trimmed) {
+                                sessionStorage.setItem(key, clean);
+                                return true;
+                            }
+                        }
+                    } else {
+                        // Legacy 1-round SHA-256 verification + transparent PBKDF2 upgrade on match
+                        const legacyCandidate = await this.computeLegacySha256PinHash(key, clean);
+                        if (legacyCandidate === trimmed) {
+                            const upgraded = await this.computePinHash(key, clean);
+                            localStorage.setItem(`red_pin_hash_${key}`, upgraded);
+                            sessionStorage.setItem(key, clean);
+                            return true;
+                        }
                     }
                 }
 

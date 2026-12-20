@@ -61,26 +61,38 @@ async function importRawAesKey(raw32: Uint8Array): Promise<CryptoKey> {
     );
 }
 
-async function tryNativeAndroidKeystore(): Promise<CryptoKey | null> {
-    if (typeof window === 'undefined') return null;
+async function tryNativeAndroidKeystore(): Promise<{ isNative: boolean; key: CryptoKey | null }> {
+    if (typeof window === 'undefined') return { isNative: false, key: null };
+    let isNative = false;
     try {
         const { Capacitor } = await import('@capacitor/core');
-        if (!Capacitor.isNativePlatform()) return null;
+        isNative = Capacitor.isNativePlatform();
+        if (!isNative) return { isNative: false, key: null };
         const { SecureStoragePlugin } = await import('capacitor-secure-storage-plugin');
         try {
             const existing = await SecureStoragePlugin.get({ key: NATIVE_KEY_ALIAS });
             if (existing?.value && /^[0-9a-fA-F]{64}$/.test(existing.value.trim())) {
-                return await importRawAesKey(hexToBytes(existing.value.trim()));
+                return { isNative: true, key: await importRawAesKey(hexToBytes(existing.value.trim())) };
             }
-        } catch {
-            // Key does not exist yet
+            if (existing?.value) {
+                throw new Error('Clave nativa de bóveda presente pero con formato inesperado; abortando para no sobrescribir.');
+            }
+        } catch (err: any) {
+            const msg = String(err?.message || err || '');
+            const isMissingKey = /not\s*found|does\s*not\s*exist|no\s*such|missing|item.*not|entry.*not/i.test(msg);
+            if (!isMissingKey) {
+                throw err;
+            }
         }
         const raw = new Uint8Array(32);
         globalThis.crypto.getRandomValues(raw);
         await SecureStoragePlugin.set({ key: NATIVE_KEY_ALIAS, value: bytesToHex(raw) });
-        return await importRawAesKey(raw);
-    } catch {
-        return null;
+        return { isNative: true, key: await importRawAesKey(raw) };
+    } catch (err) {
+        if (isNative) {
+            throw err;
+        }
+        return { isNative: false, key: null };
     }
 }
 
@@ -132,8 +144,11 @@ async function tryIndexedDbNonExtractableKey(): Promise<CryptoKey | null> {
 async function getOrCreateVaultKey(): Promise<CryptoKey> {
     if (cachedAesKeyPromise) return await cachedAesKeyPromise;
     const p = (async () => {
-        const nativeKey = await tryNativeAndroidKeystore();
-        if (nativeKey) return nativeKey;
+        const nativeRes = await tryNativeAndroidKeystore();
+        if (nativeRes.key) return nativeRes.key;
+        if (nativeRes.isNative) {
+            throw new Error('Android Keystore no disponible; bloqueado fallback inseguro en memoria/IDB.');
+        }
 
         const idbKey = await tryIndexedDbNonExtractableKey();
         if (idbKey) return idbKey;

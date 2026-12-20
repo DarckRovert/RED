@@ -132,7 +132,7 @@ class HiveMindEngineClass {
                 ? null
                 : (activeModel?.isDownloaded
                     ? activeModel.id
-                    : (sovereign?.url ? `lan:${sovereign.modelName || 'gravity-enterprise'}` : null)),
+                    : (sovereign?.url ? `lan:${sovereign.modelName || 'local-gateway'}` : null)),
             maxContextTokens: 4096,
             supportsStreaming: !isConsumerOnly,
             timestamp: Date.now(),

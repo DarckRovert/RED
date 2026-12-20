@@ -97,15 +97,17 @@ pub struct RelayStats {
 /// Shared state of the Blind Relay
 #[derive(Clone)]
 pub struct BlindRelayState {
-    /// Active peer connections: peer_id (clean hex) -> channel sender
-    peers: Arc<RwLock<HashMap<String, mpsc::Sender<WsMessage>>>>,
+    /// Active peer connections: peer_id (clean hex) -> (conn_id, channel sender)
+    peers: Arc<RwLock<HashMap<String, (u64, mpsc::Sender<WsMessage>)>>>,
     /// Registered push endpoints for offline waking: peer_id -> push URL
     push_endpoints: Arc<RwLock<HashMap<String, String>>>,
     /// Persistent encrypted mailbox for offline sleeping nodes (max 64 envelopes per peer, 7-day TTL)
     pub offline_mailbox: Arc<RwLock<HashMap<String, Vec<(RelayMessage, u64)>>>>,
     /// Optional disk path for durable offline mailbox persistence
     mailbox_path: Option<PathBuf>,
-    /// HTTP client for waking sleeping peers
+    /// Last mailbox disk persist epoch millis (debounce)
+    last_persist_ms: Arc<AtomicU64>,
+    /// HTTP client for waking sleeping peers (no redirects)
     http_client: reqwest::Client,
     /// Metrics
     active_peers_count: Arc<AtomicUsize>,
@@ -120,6 +122,17 @@ pub struct BlindRelayState {
 
 const MAILBOX_TTL_SECS: u64 = 7 * 24 * 3600;
 const MAILBOX_MAX_PER_PEER: usize = 64;
+const MAILBOX_MAX_PEERS: usize = 4096;
+const PUSH_ENDPOINTS_MAX: usize = 4096;
+const MAILBOX_PERSIST_DEBOUNCE_MS: u64 = 2000;
+static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
+
+fn current_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
 
 fn current_epoch_secs() -> u64 {
     SystemTime::now()
@@ -131,6 +144,7 @@ fn current_epoch_secs() -> u64 {
 impl BlindRelayState {
     pub fn new(max_peers: usize) -> Self {
         let http_client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(5))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
@@ -174,6 +188,7 @@ impl BlindRelayState {
             push_endpoints: Arc::new(RwLock::new(HashMap::new())),
             offline_mailbox: Arc::new(RwLock::new(loaded_mailbox)),
             mailbox_path,
+            last_persist_ms: Arc::new(AtomicU64::new(0)),
             http_client,
             active_peers_count: Arc::new(AtomicUsize::new(0)),
             total_messages: Arc::new(AtomicU64::new(0)),
@@ -185,10 +200,16 @@ impl BlindRelayState {
         }
     }
 
-    async fn persist_mailbox(&self) {
+    async fn persist_mailbox(&self, force: bool) {
         let Some(ref path) = self.mailbox_path else {
             return;
         };
+        let now_ms = current_epoch_ms();
+        let prev_ms = self.last_persist_ms.load(Ordering::Relaxed);
+        if !force && now_ms.saturating_sub(prev_ms) < MAILBOX_PERSIST_DEBOUNCE_MS {
+            return;
+        }
+        self.last_persist_ms.store(now_ms, Ordering::Relaxed);
         let snapshot = {
             let guard = self.offline_mailbox.read().await;
             guard.clone()
@@ -224,15 +245,16 @@ impl BlindRelayState {
         clean
     }
 
-    /// Register a peer connection, optionally binding a UnifiedPush endpoint and draining offline mailbox
-    pub async fn register_peer(
+    /// Register a peer connection with an explicit connection ID, optionally binding a validated HTTPS UnifiedPush endpoint and draining offline mailbox
+    pub async fn register_peer_with_conn(
         &self,
         peer_id: &str,
         push_endpoint: Option<String>,
         tx: mpsc::Sender<WsMessage>,
+        conn_id: u64,
     ) -> bool {
         let clean = Self::clean_id(peer_id);
-        if clean.is_empty() {
+        if clean.is_empty() || clean.len() > 128 {
             return false;
         }
 
@@ -246,20 +268,29 @@ impl BlindRelayState {
         }
 
         let is_new = !lock.contains_key(&clean);
-        lock.insert(clean.clone(), tx.clone());
+        lock.insert(clean.clone(), (conn_id, tx.clone()));
         if is_new {
             self.active_peers_count.fetch_add(1, Ordering::Relaxed);
         }
         drop(lock);
 
-        // Store or update push endpoint if provided
+        // Store or update push endpoint only if strictly HTTPS and non-SSRF
         if let Some(ep) = push_endpoint {
             let ep_clean = ep.trim().to_string();
-            if !ep_clean.is_empty()
-                && (ep_clean.starts_with("http://") || ep_clean.starts_with("https://"))
-            {
-                let mut push_lock = self.push_endpoints.write().await;
-                push_lock.insert(clean.clone(), ep_clean);
+            if ep_clean.starts_with("https://") && ep_clean.len() <= 512 {
+                match crate::api::validate_outbound_tunnel_url(&ep_clean).await {
+                    Ok(_) => {
+                        let mut push_lock = self.push_endpoints.write().await;
+                        if push_lock.len() < PUSH_ENDPOINTS_MAX || push_lock.contains_key(&clean) {
+                            push_lock.insert(clean.clone(), ep_clean);
+                        }
+                    }
+                    Err(e) => {
+                        warn!("[BlindRelay] Rejected unsafe push_endpoint for {}: {}", clean, e);
+                    }
+                }
+            } else if !ep_clean.is_empty() {
+                warn!("[BlindRelay] Rejected non-HTTPS push_endpoint for {}", clean);
             }
         }
 
@@ -276,7 +307,7 @@ impl BlindRelayState {
                 if now_s.saturating_sub(queued_at) <= MAILBOX_TTL_SECS {
                     if let Ok(json) = serde_json::to_string(&msg) {
                         let bytes_len = json.len() as u64;
-                        if tx.send(WsMessage::Text(json)).await.is_ok() {
+                        if tx.try_send(WsMessage::Text(json)).is_ok() {
                             self.total_messages.fetch_add(1, Ordering::Relaxed);
                             self.total_bytes.fetch_add(bytes_len, Ordering::Relaxed);
                             delivered += 1;
@@ -290,19 +321,76 @@ impl BlindRelayState {
                     delivered, clean
                 );
             }
-            self.persist_mailbox().await;
+            self.persist_mailbox(true).await;
         }
 
         true
     }
 
-    /// Unregister a peer
+    /// Register a peer connection (generates a unique conn_id internally)
+    pub async fn register_peer(
+        &self,
+        peer_id: &str,
+        push_endpoint: Option<String>,
+        tx: mpsc::Sender<WsMessage>,
+    ) -> bool {
+        let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
+        self.register_peer_with_conn(peer_id, push_endpoint, tx, conn_id)
+            .await
+    }
+
+    /// Unregister a peer unconditionally
     pub async fn unregister_peer(&self, peer_id: &str) {
         let clean = Self::clean_id(peer_id);
         let mut lock = self.peers.write().await;
         if lock.remove(&clean).is_some() {
             self.active_peers_count.fetch_sub(1, Ordering::Relaxed);
         }
+    }
+
+    /// Unregister a peer only if the stored conn_id matches (prevents stale disconnect race)
+    pub async fn unregister_peer_conn(&self, peer_id: &str, conn_id: u64) {
+        let clean = Self::clean_id(peer_id);
+        let mut lock = self.peers.write().await;
+        if let Some((existing_id, _)) = lock.get(&clean) {
+            if *existing_id == conn_id {
+                lock.remove(&clean);
+                self.active_peers_count.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    async fn send_wake_ping(url: String, reason: Option<&'static str>) {
+        if !url.starts_with("https://") {
+            return;
+        }
+        let Ok((host, addrs)) = crate::api::validate_outbound_tunnel_url(&url).await else {
+            warn!("[BlindRelay] Blocked unsafe push wake ping target");
+            return;
+        };
+        let Ok(client) = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .resolve_to_addrs(&host, &addrs)
+            .timeout(Duration::from_secs(5))
+            .build()
+        else {
+            return;
+        };
+        let mut body = serde_json::json!({
+            "type": "RED_WAKEUP_PING",
+            "ts": current_epoch_ms(),
+        });
+        if let Some(r) = reason {
+            body["reason"] = serde_json::json!(r);
+        }
+        let _ = client
+            .post(&url)
+            .header("Title", "RED Wakeup")
+            .header("Priority", "urgent")
+            .header("Tags", "shield,zap")
+            .json(&body)
+            .send()
+            .await;
     }
 
     /// Route a message to a specific peer (or buffer in RAM mailbox and trigger UnifiedPush wake ping if offline)
@@ -322,61 +410,59 @@ impl BlindRelayState {
             timestamp,
         };
 
-        // 1. Direct delivery if target is actively connected
-        {
+        // 1. Direct delivery if target is actively connected (clone sender & drop lock before send!)
+        let target_tx = {
             let lock = self.peers.read().await;
-            if let Some(tx) = lock.get(&clean_target) {
-                if let Ok(json) = serde_json::to_string(&delivery) {
-                    let bytes_len = json.len() as u64;
-                    if tx.send(WsMessage::Text(json)).await.is_ok() {
-                        self.total_messages.fetch_add(1, Ordering::Relaxed);
-                        self.total_bytes.fetch_add(bytes_len, Ordering::Relaxed);
-                        return true;
-                    }
+            lock.get(&clean_target).map(|(_, tx)| tx.clone())
+        };
+        if let Some(tx) = target_tx {
+            if let Ok(json) = serde_json::to_string(&delivery) {
+                let bytes_len = json.len() as u64;
+                if tx.try_send(WsMessage::Text(json)).is_ok() {
+                    self.total_messages.fetch_add(1, Ordering::Relaxed);
+                    self.total_bytes.fetch_add(bytes_len, Ordering::Relaxed);
+                    return true;
                 }
             }
         }
 
-        // 2. Peer is offline/sleeping in Android Doze mode: buffer in durable mailbox
-        {
+        // 2. Peer is offline/sleeping in Android Doze mode: buffer in bounded durable mailbox
+        let buffered = {
             let mut mailbox = self.offline_mailbox.write().await;
-            let queue = mailbox.entry(clean_target.clone()).or_insert_with(Vec::new);
             let now_s = current_epoch_secs();
-            queue.retain(|(_, queued_at)| {
-                now_s.saturating_sub(*queued_at) <= MAILBOX_TTL_SECS
-            });
-            if queue.len() >= MAILBOX_MAX_PER_PEER {
-                queue.remove(0);
+            if mailbox.len() >= MAILBOX_MAX_PEERS && !mailbox.contains_key(&clean_target) {
+                mailbox.retain(|_, q| {
+                    q.retain(|(_, ts)| now_s.saturating_sub(*ts) <= MAILBOX_TTL_SECS);
+                    !q.is_empty()
+                });
             }
-            queue.push((delivery, now_s));
+            if mailbox.len() >= MAILBOX_MAX_PEERS && !mailbox.contains_key(&clean_target) {
+                warn!("[BlindRelay] Offline mailbox global cap reached; dropping envelope");
+                false
+            } else {
+                let queue = mailbox.entry(clean_target.clone()).or_insert_with(Vec::new);
+                queue.retain(|(_, queued_at)| {
+                    now_s.saturating_sub(*queued_at) <= MAILBOX_TTL_SECS
+                });
+                if queue.len() >= MAILBOX_MAX_PER_PEER {
+                    queue.remove(0);
+                }
+                queue.push((delivery, now_s));
+                true
+            }
+        };
+        if buffered {
+            self.persist_mailbox(false).await;
         }
-        self.persist_mailbox().await;
 
-        // 3. Trigger asynchronous UnifiedPush wake ping if a push endpoint is registered
+        // 3. Trigger asynchronous DNS-pinned HTTPS UnifiedPush wake ping if registered
         let push_url = {
             let push_lock = self.push_endpoints.read().await;
             push_lock.get(&clean_target).cloned()
         };
 
         if let Some(url) = push_url {
-            let client = self.http_client.clone();
-            tokio::spawn(async move {
-                let body = serde_json::json!({
-                    "type": "RED_WAKEUP_PING",
-                    "ts": std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis() as u64,
-                });
-                let _ = client
-                    .post(&url)
-                    .header("Title", "RED Wakeup")
-                    .header("Priority", "urgent")
-                    .header("Tags", "shield,zap")
-                    .json(&body)
-                    .send()
-                    .await;
-            });
+            tokio::spawn(Self::send_wake_ping(url, None));
         }
 
         false
@@ -392,22 +478,24 @@ impl BlindRelayState {
         let clean_target = Self::clean_id(target_peer_id);
         let clean_from = Self::clean_id(from_peer_id);
 
-        let lock = self.peers.read().await;
-        if let Some(tx) = lock.get(&clean_target) {
+        let target_tx = {
+            let lock = self.peers.read().await;
+            lock.get(&clean_target).map(|(_, tx)| tx.clone())
+        };
+        if let Some(tx) = target_tx {
             let delivery = RelayMessage::SignalDelivery {
                 from_peer_id: clean_from,
                 signal_data,
             };
             if let Ok(json) = serde_json::to_string(&delivery) {
                 let bytes_len = json.len() as u64;
-                if tx.send(WsMessage::Text(json)).await.is_ok() {
+                if tx.try_send(WsMessage::Text(json)).is_ok() {
                     self.total_signals.fetch_add(1, Ordering::Relaxed);
                     self.total_bytes.fetch_add(bytes_len, Ordering::Relaxed);
                     return true;
                 }
             }
         }
-        drop(lock);
 
         // Wake offline peer so they can reconnect and complete WebRTC negotiation
         let push_url = {
@@ -416,25 +504,7 @@ impl BlindRelayState {
         };
 
         if let Some(url) = push_url {
-            let client = self.http_client.clone();
-            tokio::spawn(async move {
-                let body = serde_json::json!({
-                    "type": "RED_WAKEUP_PING",
-                    "reason": "webrtc_signal",
-                    "ts": std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis() as u64,
-                });
-                let _ = client
-                    .post(&url)
-                    .header("Title", "RED Wakeup")
-                    .header("Priority", "urgent")
-                    .header("Tags", "shield,zap")
-                    .json(&body)
-                    .send()
-                    .await;
-            });
+            tokio::spawn(Self::send_wake_ping(url, Some("webrtc_signal")));
         }
 
         false
@@ -458,13 +528,16 @@ impl BlindRelayState {
             Err(_) => return 0,
         };
 
-        let lock = self.peers.read().await;
+        let targets: Vec<mpsc::Sender<WsMessage>> = {
+            let lock = self.peers.read().await;
+            lock.iter()
+                .filter(|(peer_id, _)| peer_id.as_str() != clean_from)
+                .map(|(_, (_, tx))| tx.clone())
+                .collect()
+        };
         let mut delivered = 0;
-        for (peer_id, tx) in lock.iter() {
-            if peer_id == &clean_from {
-                continue;
-            }
-            if tx.send(WsMessage::Text(json.clone())).await.is_ok() {
+        for tx in targets {
+            if tx.try_send(WsMessage::Text(json.clone())).is_ok() {
                 delivered += 1;
             }
         }
@@ -542,6 +615,10 @@ pub async fn handle_relay_socket(socket: WebSocket, state: BlindRelayState) {
     });
 
     // Inbound handling loop
+    let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
+    let registered_id_slot: Arc<tokio::sync::Mutex<Option<String>>> =
+        Arc::new(tokio::sync::Mutex::new(None));
+    let registered_id_recv = registered_id_slot.clone();
     let state_clone = state.clone();
     let mut recv_task = tokio::spawn(async move {
         let mut registered_id: Option<String> = None;
@@ -558,10 +635,16 @@ pub async fn handle_relay_socket(socket: WebSocket, state: BlindRelayState) {
                             } => {
                                 let clean = BlindRelayState::clean_id(&peer_id);
                                 if state_clone
-                                    .register_peer(&clean, push_endpoint, tx.clone())
+                                    .register_peer_with_conn(&clean, push_endpoint, tx.clone(), conn_id)
                                     .await
                                 {
-                                    registered_id = Some(clean.clone());
+                                    // If re-registering a different peer_id on same socket, unregister previous conn
+                                    if let Some(prev) = registered_id.replace(clean.clone()) {
+                                        if prev != clean {
+                                            state_clone.unregister_peer_conn(&prev, conn_id).await;
+                                        }
+                                    }
+                                    *registered_id_recv.lock().await = Some(clean.clone());
                                     let ack = RelayMessage::Ack {
                                         status: "registered".to_string(),
                                         target: Some(clean),
@@ -688,16 +771,22 @@ pub async fn handle_relay_socket(socket: WebSocket, state: BlindRelayState) {
             }
         }
 
-        // Clean up on disconnect
-        if let Some(ref id) = registered_id {
-            state_clone.unregister_peer(id).await;
-            debug!("[BlindRelay] Peer disconnected and unregistered: {}", id);
-        }
+        // Normal loop exit cleanup happens after tokio::select! below
     });
 
     tokio::select! {
         _ = (&mut send_task) => recv_task.abort(),
         _ = (&mut recv_task) => send_task.abort(),
+    }
+
+    // Always clean up peer entry even if send_task exited first and aborted recv_task
+    let reg_id = {
+        let mut guard = registered_id_slot.lock().await;
+        guard.take()
+    };
+    if let Some(id) = reg_id {
+        state.unregister_peer_conn(&id, conn_id).await;
+        debug!("[BlindRelay] Peer disconnected and unregistered: {}", id);
     }
 }
 

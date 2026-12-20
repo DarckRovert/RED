@@ -11,6 +11,9 @@ import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ed25519, x25519 } from '@noble/curves/ed25519.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
+import { DeviceKeyVault } from './deviceKeyVault';
+
+let cachedLocalHybridKeys: HybridKeyPair | null = null;
 
 export interface HybridKeyPair {
     x25519PublicKeyHex: string;
@@ -266,8 +269,14 @@ export class PqcCryptoEngine {
         );
 
         const iv = getRandomBytes(PQC_GCM_IV_LEN);
+        const aad = new Uint8Array(6 + kemCtBytes.length);
+        const aadView = new DataView(aad.buffer, aad.byteOffset, aad.byteLength);
+        aadView.setUint32(0, PQC_CONTAINER_MAGIC, false);
+        aadView.setUint16(4, kemCtBytes.length, false);
+        aad.set(kemCtBytes, 6);
+
         const encryptedBuf = await subtle.encrypt(
-            { name: "AES-GCM", iv: iv as unknown as BufferSource },
+            { name: "AES-GCM", iv: iv as unknown as BufferSource, additionalData: aad as unknown as BufferSource },
             aesKey,
             plaintext as unknown as BufferSource
         );
@@ -275,14 +284,9 @@ export class PqcCryptoEngine {
 
         const totalLen = PQC_HEADER_LEN + encryptedBytes.length;
         const container = new Uint8Array(totalLen);
-        const view = new DataView(container.buffer, container.byteOffset, container.byteLength);
 
-        // Header: [0..4] Magic "PQC1"
-        view.setUint32(0, PQC_CONTAINER_MAGIC, false);
-        // Header: [4..6] KEM Ciphertext Length (1120)
-        view.setUint16(4, kemCtBytes.length, false);
-        // Header: [6..1126] KEM Combined Ciphertext
-        container.set(kemCtBytes, 6);
+        // Header: [0..6+kemCtLen] Magic "PQC1" + length + KEM Ciphertext
+        container.set(aad, 0);
         // Header: [1126..1138] AES-GCM IV
         container.set(iv, 6 + kemCtBytes.length);
         // Payload: [1138..end] AES-256-GCM Ciphertext + 16-byte Auth Tag
@@ -327,8 +331,9 @@ export class PqcCryptoEngine {
             ["decrypt"]
         );
 
+        const aad = containerBytes.slice(0, 6 + kemCtLen);
         const decryptedBuf = await subtle.decrypt(
-            { name: "AES-GCM", iv: iv as unknown as BufferSource },
+            { name: "AES-GCM", iv: iv as unknown as BufferSource, additionalData: aad as unknown as BufferSource },
             aesKey,
             encryptedBytes as unknown as BufferSource
         );
@@ -337,15 +342,23 @@ export class PqcCryptoEngine {
     }
 
     /**
-     * Retrieves existing local hybrid keys from storage or generates and persists a new pair.
+     * Retrieves existing local hybrid keys from encrypted vault storage or generates and persists a new pair.
      */
     public static async getOrGenerateLocalHybridKeyPair(): Promise<HybridKeyPair> {
+        if (cachedLocalHybridKeys) return cachedLocalHybridKeys;
         if (typeof window !== 'undefined') {
             try {
                 const raw = localStorage.getItem('red_pqc_hybrid_keys');
                 if (raw) {
-                    const parsed = JSON.parse(raw);
+                    const plain = await DeviceKeyVault.decryptText(raw, 'pqc-hybrid-keys-v1');
+                    const parsed = JSON.parse(plain);
                     if (parsed.kyberPublicKeyHex && parsed.kyberPrivateKeyHex && parsed.x25519PublicKeyHex && parsed.x25519PrivateKeyHex) {
+                        cachedLocalHybridKeys = parsed;
+                        // Migrate legacy plaintext storage to DeviceKeyVault encryption immediately
+                        if (!DeviceKeyVault.isEncryptedValue(raw)) {
+                            const sealed = await DeviceKeyVault.encryptText(plain, 'pqc-hybrid-keys-v1');
+                            localStorage.setItem('red_pqc_hybrid_keys', sealed);
+                        }
                         return parsed;
                     }
                 }
@@ -353,9 +366,11 @@ export class PqcCryptoEngine {
         }
 
         const newKeys = await this.generateHybridKeyPair();
+        cachedLocalHybridKeys = newKeys;
         if (typeof window !== 'undefined') {
             try {
-                localStorage.setItem('red_pqc_hybrid_keys', JSON.stringify(newKeys));
+                const sealed = await DeviceKeyVault.encryptText(JSON.stringify(newKeys), 'pqc-hybrid-keys-v1');
+                localStorage.setItem('red_pqc_hybrid_keys', sealed);
                 localStorage.setItem('red_pqc_kyber_public_key', newKeys.kyberPublicKeyHex);
                 localStorage.setItem('red_pqc_x25519_public_key', newKeys.x25519PublicKeyHex);
             } catch {}
@@ -364,13 +379,14 @@ export class PqcCryptoEngine {
     }
 
     /**
-     * Synchronously retrieves local hybrid keys if already initialized in storage.
+     * Synchronously retrieves local hybrid keys if already initialized in memory (or legacy unencrypted storage).
      */
     public static getLocalHybridKeyPair(): HybridKeyPair | null {
+        if (cachedLocalHybridKeys) return cachedLocalHybridKeys;
         if (typeof window !== 'undefined') {
             try {
                 const raw = localStorage.getItem('red_pqc_hybrid_keys');
-                if (raw) {
+                if (raw && !DeviceKeyVault.isEncryptedValue(raw)) {
                     const parsed = JSON.parse(raw);
                     if (
                         parsed.kyberPublicKeyHex &&
@@ -378,6 +394,7 @@ export class PqcCryptoEngine {
                         parsed.x25519PublicKeyHex &&
                         parsed.x25519PrivateKeyHex
                     ) {
+                        cachedLocalHybridKeys = parsed;
                         return parsed;
                     }
                 }

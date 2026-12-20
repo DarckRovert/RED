@@ -107,14 +107,38 @@ export const RedHyperBrowserModal: React.FC<RedHyperBrowserModalProps> = ({
     } | null>(null);
 
     const [renderedContent, setRenderedContent] = useState<{ 
-        type: 'blob' | 'iframe_src' | 'html' | 'reader'; 
+        type: 'blob' | 'iframe_src' | 'html' | 'reader' | 'error'; 
         src: string;
         title?: string;
         extractedText?: string;
+        errorCode?: string;
     }>({
-        type: 'html',
-        src: '<p>Cargando navegador táctico...</p>'
+        type: 'error',
+        title: 'Navegador Táctico',
+        src: 'Cargando navegador táctico...'
     });
+    const lastBlobUrlRef = useRef<string | null>(null);
+
+    useEffect(() => {
+        if (renderedContent.type === 'blob' && renderedContent.src) {
+            if (lastBlobUrlRef.current && lastBlobUrlRef.current !== renderedContent.src) {
+                RedAppBundleEngine.revokeBlobUrl(lastBlobUrlRef.current);
+            }
+            lastBlobUrlRef.current = renderedContent.src;
+        } else if (lastBlobUrlRef.current) {
+            RedAppBundleEngine.revokeBlobUrl(lastBlobUrlRef.current);
+            lastBlobUrlRef.current = null;
+        }
+    }, [renderedContent]);
+
+    useEffect(() => {
+        return () => {
+            if (lastBlobUrlRef.current) {
+                RedAppBundleEngine.revokeBlobUrl(lastBlobUrlRef.current);
+                lastBlobUrlRef.current = null;
+            }
+        };
+    }, []);
 
     const activeTab = useMemo(() => {
         return tabs.find(t => t.id === activeTabId) || tabs[0];
@@ -277,15 +301,10 @@ export const RedHyperBrowserModal: React.FC<RedHyperBrowserModalProps> = ({
                 } else {
                     setCurrentAppBundle(null);
                     setRenderedContent({
-                        type: 'html',
-                        src: `<div style="background:#060810;color:#FFF;font-family:sans-serif;padding:40px;text-align:center;border-radius:12px;margin:20px;border:1px solid rgba(255,51,85,0.3);">
-                            <div style="font-size:3rem;margin-bottom:10px;">⚠️</div>
-                            <h2 style="color:#FF3355;font-weight:900;margin:0 0 10px 0;">Mini-App Soberana No Encontrada</h2>
-                            <p style="color:#94A3B8;font-size:13px;max-width:400px;margin:0 auto 20px auto;">El identificador <code style="color:#00E5FF;">${appId}</code> no está instalado en la bóveda local.</p>
-                            <button onclick="window.parent.postMessage({channel:'RED_SDK', type:'NAVIGATE_APP_STORE'}, '*')" style="background:#FF3355;color:#FFF;border:none;padding:10px 18px;border-radius:8px;font-weight:900;cursor:pointer;">
-                                🛒 Explorar App Store P2P
-                            </button>
-                        </div>`
+                        type: 'error',
+                        title: 'Mini-App Soberana No Encontrada',
+                        errorCode: appId,
+                        src: 'El identificador solicitado no está instalado en la bóveda local.'
                     });
                     updateTab(activeTabId, {
                         url: cleanUrl,
@@ -360,12 +379,9 @@ export const RedHyperBrowserModal: React.FC<RedHyperBrowserModalProps> = ({
         } catch (err: any) {
             TacticalAudioEngine.playWarning();
             setRenderedContent({
-                type: 'html',
-                src: `<div style="background:#060810;color:#FFF;font-family:sans-serif;padding:40px;text-align:center;margin:20px;border-radius:12px;border:1px solid rgba(255,51,85,0.3);">
-                    <div style="font-size:3rem;margin-bottom:10px;">⚡</div>
-                    <h2 style="color:#FF3355;font-weight:900;margin:0 0 10px 0;">Error de Conexión Táctica</h2>
-                    <p style="color:#94A3B8;font-size:13px;max-width:400px;margin:0 auto;">${err.message || 'No se pudo contactar el nodo de destino.'}</p>
-                </div>`
+                type: 'error',
+                title: 'Error de Conexión Táctica',
+                src: err?.message || 'No se pudo contactar el nodo de destino.'
             });
         } finally {
             setIsLoading(false);
@@ -873,7 +889,7 @@ export const RedHyperBrowserModal: React.FC<RedHyperBrowserModalProps> = ({
                             ref={iframeRef}
                             src={renderedContent.src}
                             title="dApp View"
-                            sandbox="allow-scripts allow-forms allow-same-origin allow-modals"
+                            sandbox="allow-scripts allow-forms allow-downloads"
                             onLoad={handleIframeLoad}
                             style={{ width: "100%", height: "100%", border: "none", background: "#060810" }}
                         />
@@ -961,10 +977,35 @@ export const RedHyperBrowserModal: React.FC<RedHyperBrowserModalProps> = ({
                                 </div>
                             </div>
                         </div>
+                    ) : renderedContent.type === 'error' ? (
+                        <div style={{ width: "100%", height: "100%", overflowY: "auto", padding: "24px", color: "#FFFFFF", boxSizing: "border-box" }}>
+                            <div style={{ background: "#060810", color: "#FFF", fontFamily: "sans-serif", padding: "40px", textAlign: "center", borderRadius: "12px", margin: "20px auto", maxWidth: "560px", border: "1px solid rgba(255,51,85,0.3)" }}>
+                                <div style={{ fontSize: "3rem", marginBottom: "10px" }}>⚠️</div>
+                                <h2 style={{ color: "#FF3355", fontWeight: 900, margin: "0 0 10px 0" }}>{renderedContent.title || 'Error'}</h2>
+                                <p style={{ color: "#94A3B8", fontSize: "13px", maxWidth: "420px", margin: "0 auto 16px auto" }}>
+                                    {renderedContent.errorCode ? (
+                                        <>El identificador <code style={{ color: "#00E5FF" }}>{renderedContent.errorCode}</code> no está instalado en la bóveda local.</>
+                                    ) : (
+                                        renderedContent.src
+                                    )}
+                                </p>
+                                {renderedContent.errorCode && (
+                                    <button
+                                        type="button"
+                                        onClick={() => navigateTo('red://org.redmesh.bazaar')}
+                                        style={{ background: "#FF3355", color: "#FFF", border: "none", padding: "10px 18px", borderRadius: "8px", fontWeight: 900, cursor: "pointer" }}
+                                    >
+                                        🛒 Explorar App Store P2P
+                                    </button>
+                                )}
+                            </div>
+                        </div>
                     ) : (
-                        <div 
-                            dangerouslySetInnerHTML={{ __html: renderedContent.src }}
-                            style={{ width: "100%", height: "100%", overflowY: "auto", padding: "16px", color: "#FFFFFF", boxSizing: "border-box" }}
+                        <iframe
+                            title={renderedContent.title || "Proxy View"}
+                            sandbox=""
+                            srcDoc={renderedContent.src}
+                            style={{ width: "100%", height: "100%", border: "none", background: "#FFFFFF" }}
                         />
                     )}
                 </div>

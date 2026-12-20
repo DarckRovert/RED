@@ -53,7 +53,8 @@ assert(bundleSrc.includes("method === 'mesh.rpc'"), 'RedAppBundleEngine dynamica
 assert(bundleSrc.includes('signerPublicKey: publicKey'), 'RedAppBundleEngine maps publicKey to signerPublicKey');
 assert(bundleSrc.includes("call('media.stopAudioCapture', {}).finally("), 'RedAppBundleEngine clears media.audioChunk in stopAudioCapture.finally after flush');
 assert(bundleSrc.includes("call('media.closeLiveVisionSession', {}).finally("), 'RedAppBundleEngine clears vision listeners in closeLiveVisionSession.finally');
-assert(bridgeSrc.includes('Math.min(90000'), 'RedSDKBridge allows mesh.rpc timeouts up to 90s');
+const rpcCapMatch = bridgeSrc.match(/Math\.min\((\d+),\s*Number\(params\?\.timeoutMs/);
+assert(rpcCapMatch && Number(rpcCapMatch[1]) >= 90000, 'RedSDKBridge allows mesh.rpc timeouts up to at least 90s');
 assert(bridgeSrc.includes('stoppingRecorder'), 'RedSDKBridge matches audioStopFlushResolver to active recorder');
 assert(bridgeSrc.includes('tx.onabort'), 'RedSDKBridge handles IndexedDB tx.onabort');
 assert(containerSrc.includes('setLiveVisionHandler'), 'MiniAppContainerModal binds setLiveVisionHandler');

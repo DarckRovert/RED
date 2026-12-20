@@ -7,10 +7,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.widget.Toast;
+import java.io.File;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import org.json.JSONObject;
 
 /**
  * RedActionReceiver — RED Sovereign Tactical Notification Action Dispatcher
@@ -18,13 +21,25 @@ import java.nio.charset.StandardCharsets;
  * Handles user interactions directly from the Android ongoing notification shade:
  * - ACTION_PANIC_SOS: Immediately broadcasts an emergency SOS beacon across the local P2P mesh
  *                     without requiring the user to unlock or open the application.
- * - ACTION_SILENCE: Silences audio alerts.
+ * - ACTION_SILENCE: Silences audio alerts and clears non-FGS active notifications.
  */
 public class RedActionReceiver extends BroadcastReceiver {
     private static final String TAG = "RedActionReceiver";
     public static final String ACTION_PANIC_SOS = BuildConfig.APPLICATION_ID + ".ACTION_PANIC_SOS";
     public static final String ACTION_SILENCE = BuildConfig.APPLICATION_ID + ".ACTION_SILENCE";
     private static final String EMERGENCY_BEACON_URL = "http://127.0.0.1:7333/api/emergency/beacons";
+
+    private static String readSessionToken(Context context) {
+        try {
+            File tokenFile = new File(context.getFilesDir(), "red_node/session.token");
+            if (tokenFile.exists() && tokenFile.isFile()) {
+                byte[] bytes = Files.readAllBytes(tokenFile.toPath());
+                String tok = new String(bytes, StandardCharsets.UTF_8).trim();
+                if (!tok.isEmpty()) return tok;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -34,14 +49,16 @@ public class RedActionReceiver extends BroadcastReceiver {
         Log.w(TAG, "⚡ Notification Action triggered: " + action);
 
         if (ACTION_PANIC_SOS.equals(action)) {
-            handlePanicSos(context);
+            final PendingResult pr = goAsync();
+            handlePanicSos(context, pr);
         } else if (ACTION_SILENCE.equals(action)) {
-            Log.i(TAG, "Mute / Silence action acknowledged.");
+            RedNodeService.silenceAlerts(context);
+            Toast.makeText(context, "🔕 Alertas silenciadas por 30 min", Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void handlePanicSos(Context context) {
-        // Run in background thread to avoid blocking main thread
+    private void handlePanicSos(Context context, PendingResult pr) {
+        // Run in background thread protected by goAsync() to avoid Doze kill
         new Thread(() -> {
             try {
                 long now = System.currentTimeMillis();
@@ -86,41 +103,43 @@ public class RedActionReceiver extends BroadcastReceiver {
                     }
                 } catch (Exception ignored) {}
 
-                // 3. Serialización JSON exacta compatible con Rust CreateEmergencyBeaconRequest y TypeScript EmergencyBeaconRecord
-                StringBuilder sb = new StringBuilder();
-                sb.append("{");
-                sb.append("\"beacon_id\":\"").append(beaconId).append("\",");
-                sb.append("\"id\":\"").append(beaconId).append("\",");
-                sb.append("\"distress_type\":\"SOS_PANIC\",");
-                sb.append("\"beacon_type\":\"general_sos\",");
-                sb.append("\"message\":\"EMERGENCIA SOS DISPARADA DESDE NOTIFICACIÓN PERSISTENTE RED\",");
-                sb.append("\"type\":\"SOS\",");
-                sb.append("\"severity\":\"CRITICAL\",");
-                sb.append("\"status\":\"ACTIVE\",");
-                sb.append("\"is_active\":true,");
-                sb.append("\"description\":\"EMERGENCIA SOS DISPARADA DESDE NOTIFICACIÓN PERSISTENTE RED\",");
-                sb.append("\"timestamp\":").append(now);
+                // 3. Serialización JSON segura con org.json.JSONObject
+                JSONObject payload = new JSONObject();
+                payload.put("beacon_id", beaconId);
+                payload.put("id", beaconId);
+                payload.put("distress_type", "SOS_PANIC");
+                payload.put("beacon_type", "general_sos");
+                payload.put("message", "EMERGENCIA SOS DISPARADA DESDE NOTIFICACIÓN PERSISTENTE RED");
+                payload.put("type", "SOS");
+                payload.put("severity", "CRITICAL");
+                payload.put("status", "ACTIVE");
+                payload.put("is_active", true);
+                payload.put("description", "EMERGENCIA SOS DISPARADA DESDE NOTIFICACIÓN PERSISTENTE RED");
+                payload.put("timestamp", now);
 
                 if (batteryLevel != null) {
-                    sb.append(",\"battery_level\":").append(batteryLevel);
-                    sb.append(",\"battery_pct\":").append(batteryLevel);
+                    payload.put("battery_level", batteryLevel);
+                    payload.put("battery_pct", batteryLevel);
                 }
                 if (latitude != null && longitude != null) {
-                    sb.append(",\"latitude\":").append(latitude);
-                    sb.append(",\"longitude\":").append(longitude);
-                    sb.append(",\"lat\":").append(latitude);
-                    sb.append(",\"lon\":").append(longitude);
+                    payload.put("latitude", latitude);
+                    payload.put("longitude", longitude);
+                    payload.put("lat", latitude);
+                    payload.put("lon", longitude);
                 }
                 if (altitude != null) {
-                    sb.append(",\"altitude\":").append(altitude);
+                    payload.put("altitude", altitude);
                 }
-                sb.append("}");
-                String jsonBody = sb.toString();
+                String jsonBody = payload.toString();
 
                 URL url = new URL(EMERGENCY_BEACON_URL);
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json");
+                String token = readSessionToken(context);
+                if (token != null) {
+                    conn.setRequestProperty("X-Red-Session-Token", token);
+                }
                 conn.setConnectTimeout(3000);
                 conn.setReadTimeout(5000);
                 conn.setDoOutput(true);
@@ -132,18 +151,27 @@ public class RedActionReceiver extends BroadcastReceiver {
                 int code = conn.getResponseCode();
                 conn.disconnect();
 
-                Log.w(TAG, "🚨 SOS Emergency Beacon dispatched to local Rust node, HTTP response: " + code);
-
-                // Update notification to indicate active emergency
-                RedNodeService.updateNotificationStatus(context, "🚨 BALIZA SOS ACTIVA EN MALLA P2P", -1, true);
-
-                new Handler(Looper.getMainLooper()).post(() -> {
-                    Toast.makeText(context, "🚨 BALIZA SOS TRANSMITIDA A LA MALLA RED", Toast.LENGTH_LONG).show();
-                });
+                if (code >= 200 && code < 300) {
+                    Log.w(TAG, "🚨 SOS Emergency Beacon dispatched to local Rust node, HTTP response: " + code);
+                    RedNodeService.updateNotificationStatus(context, "🚨 BALIZA SOS ACTIVA EN MALLA P2P", -1, true);
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        Toast.makeText(context, "🚨 BALIZA SOS TRANSMITIDA A LA MALLA RED", Toast.LENGTH_LONG).show()
+                    );
+                } else {
+                    Log.e(TAG, "SOS beacon rejected by local node: HTTP " + code);
+                    RedNodeService.updateNotificationStatus(context, "⚠️ ERROR SOS LOCAL (HTTP " + code + ")", -1, true);
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        Toast.makeText(context, "⚠️ Fallo al transmitir SOS (HTTP " + code + "). Abre RED.", Toast.LENGTH_LONG).show()
+                    );
+                }
             } catch (Exception e) {
                 Log.e(TAG, "Error dispatching notification SOS beacon: " + e.getMessage());
-                // Even if HTTP endpoint is unavailable, visually update notification to alert user
-                RedNodeService.updateNotificationStatus(context, "🚨 BALIZA SOS DISPARADA (LOCAL)", -1, true);
+                RedNodeService.updateNotificationStatus(context, "⚠️ ERROR SOS LOCAL (SIN NODO)", -1, true);
+                new Handler(Looper.getMainLooper()).post(() ->
+                    Toast.makeText(context, "⚠️ Nodo RED no disponible. Abre la app para enviar SOS.", Toast.LENGTH_LONG).show()
+                );
+            } finally {
+                pr.finish();
             }
         }, "RedPanicSosThread").start();
     }

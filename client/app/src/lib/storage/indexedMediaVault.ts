@@ -165,7 +165,9 @@ class IndexedMediaVault {
 
             return `red_vault://${cleanId}`;
         } catch (err) {
-            await this.closeDB().catch(() => {});
+            if (err && typeof err === 'object' && /InvalidStateError|VersionError/i.test(String((err as Error).name || ''))) {
+                this.dbPromise = null;
+            }
             console.warn('[MediaVault] Fallback saving to memory cache:', err);
             return dataUrl;
         }
@@ -204,7 +206,9 @@ class IndexedMediaVault {
             }
             return null;
         } catch (err) {
-            await this.closeDB().catch(() => {});
+            if (err && typeof err === 'object' && /InvalidStateError|VersionError/i.test(String((err as Error).name || ''))) {
+                this.dbPromise = null;
+            }
             console.warn('[MediaVault] Error retrieving media:', err);
             return null;
         }
@@ -240,8 +244,10 @@ class IndexedMediaVault {
                 req.onsuccess = () => resolve(req.result > 0);
                 req.onerror = () => resolve(false);
             });
-        } catch {
-            await this.closeDB().catch(() => {});
+        } catch (err) {
+            if (err && typeof err === 'object' && /InvalidStateError|VersionError/i.test(String((err as Error).name || ''))) {
+                this.dbPromise = null;
+            }
             return false;
         }
     }
@@ -266,7 +272,9 @@ class IndexedMediaVault {
                 tx.onabort = () => reject(tx.error || new Error('IndexedDB delete aborted'));
             });
         } catch (err) {
-            await this.closeDB().catch(() => {});
+            if (err && typeof err === 'object' && /InvalidStateError|VersionError/i.test(String((err as Error).name || ''))) {
+                this.dbPromise = null;
+            }
             console.warn('[MediaVault] Error deleting media:', err);
         }
     }
@@ -354,10 +362,12 @@ class IndexedMediaVault {
     }
 
     /**
-     * Cierra la conexión activa de IndexedDB y vacía la caché en memoria.
+     * Cierra la conexión activa de IndexedDB sin borrar memCache salvo que clearCache=true.
      */
-    public async closeDB(): Promise<void> {
-        this.memCache.clear();
+    public async closeDB(clearCache: boolean = false): Promise<void> {
+        if (clearCache) {
+            this.memCache.clear();
+        }
         if (this.dbPromise) {
             try {
                 const db = await this.dbPromise;

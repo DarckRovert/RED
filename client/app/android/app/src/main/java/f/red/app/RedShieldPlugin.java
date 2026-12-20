@@ -244,33 +244,39 @@ public class RedShieldPlugin extends Plugin {
             }
 
             int networkTypeInt = TelephonyManager.NETWORK_TYPE_UNKNOWN;
+            boolean hasPhoneState = false;
             try {
                 if (context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+                    hasPhoneState = true;
                     networkTypeInt = tm.getDataNetworkType();
                 }
             } catch (Exception ignored) {}
 
-            switch (networkTypeInt) {
-                case TelephonyManager.NETWORK_TYPE_NR:
-                    netType = "5G";
-                    break;
-                case TelephonyManager.NETWORK_TYPE_LTE:
-                    netType = "4G_LTE";
-                    break;
-                case TelephonyManager.NETWORK_TYPE_HSDPA:
-                case TelephonyManager.NETWORK_TYPE_HSPA:
-                case TelephonyManager.NETWORK_TYPE_UMTS:
-                    netType = "3G";
-                    break;
-                case TelephonyManager.NETWORK_TYPE_GPRS:
-                case TelephonyManager.NETWORK_TYPE_EDGE:
-                case TelephonyManager.NETWORK_TYPE_CDMA:
-                    netType = "2G_GSM";
-                    is2gThreat = true; // Alerta IMSI-Catcher potencial
-                    break;
-                default:
-                    netType = "4G_LTE";
-                    break;
+            if (!hasPhoneState) {
+                netType = "UNKNOWN";
+            } else {
+                switch (networkTypeInt) {
+                    case TelephonyManager.NETWORK_TYPE_NR:
+                        netType = "5G";
+                        break;
+                    case TelephonyManager.NETWORK_TYPE_LTE:
+                        netType = "4G_LTE";
+                        break;
+                    case TelephonyManager.NETWORK_TYPE_HSDPA:
+                    case TelephonyManager.NETWORK_TYPE_HSPA:
+                    case TelephonyManager.NETWORK_TYPE_UMTS:
+                        netType = "3G";
+                        break;
+                    case TelephonyManager.NETWORK_TYPE_GPRS:
+                    case TelephonyManager.NETWORK_TYPE_EDGE:
+                    case TelephonyManager.NETWORK_TYPE_CDMA:
+                        netType = "2G_GSM";
+                        is2gThreat = true; // Alerta IMSI-Catcher potencial
+                        break;
+                    default:
+                        netType = "UNKNOWN";
+                        break;
+                }
             }
         }
 
@@ -286,16 +292,46 @@ public class RedShieldPlugin extends Plugin {
                     WifiInfo winfo = wm.getConnectionInfo();
                     if (winfo != null && winfo.getSSID() != null) {
                         wifiSsid = winfo.getSSID().replace("\"", "");
-                        wifiSec = "WPA2"; // Android abstrae WPA2/WPA3
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            int sec = winfo.getCurrentSecurityType();
+                            switch (sec) {
+                                case WifiInfo.SECURITY_TYPE_OPEN:
+                                    wifiSec = "OPEN";
+                                    isRogueWifi = true;
+                                    break;
+                                case WifiInfo.SECURITY_TYPE_WEP:
+                                    wifiSec = "WEP";
+                                    isRogueWifi = true;
+                                    break;
+                                case WifiInfo.SECURITY_TYPE_PSK:
+                                    wifiSec = "WPA2";
+                                    break;
+                                case WifiInfo.SECURITY_TYPE_SAE:
+                                    wifiSec = "WPA3";
+                                    break;
+                                case WifiInfo.SECURITY_TYPE_EAP:
+                                case WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE:
+                                case WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE_192_BIT:
+                                    wifiSec = "WPA2/3-ENT";
+                                    break;
+                                default:
+                                    wifiSec = "UNKNOWN";
+                                    break;
+                            }
+                        } else {
+                            wifiSec = "UNKNOWN";
+                        }
                     }
                 }
             }
         }
 
+        boolean isCellularEncrypted = !"UNKNOWN".equals(netType) && !is2gThreat;
+
         JSObject ret = new JSObject();
         ret.put("carrierName", carrier);
         ret.put("networkType", netType);
-        ret.put("isEncrypted", !is2gThreat);
+        ret.put("isEncrypted", isCellularEncrypted);
         ret.put("is2gDowngradeThreat", is2gThreat);
         ret.put("wifiSsid", wifiSsid);
         ret.put("wifiSecurity", wifiSec);

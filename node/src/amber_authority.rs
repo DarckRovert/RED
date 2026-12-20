@@ -31,7 +31,7 @@ pub fn initialize_authorities(local_node_id: &str) {
         // En modo desarrollo (AMBER_DEV_MODE=1), incluir el nodo local como autoridad
         let dev_mode = std::env::var("AMBER_DEV_MODE")
             .map(|v| v == "1" || v.to_lowercase() == "true")
-            .unwrap_or(true); // Default: dev mode activo para poder testear
+            .unwrap_or(false);
 
         if dev_mode && !list.contains(&local_node_id.to_string()) {
             list.push(local_node_id.to_string());
@@ -39,11 +39,6 @@ pub fn initialize_authorities(local_node_id: &str) {
                 "AMBER dev mode: nodo local '{}' agregado como autoridad automáticamente",
                 local_node_id
             );
-        }
-
-        if list.is_empty() {
-            // Fallback: el nodo local siempre puede emitir alertas (para demos)
-            list.push(local_node_id.to_string());
         }
 
         info!("Autoridades AMBER registradas: {} nodo(s)", list.len());

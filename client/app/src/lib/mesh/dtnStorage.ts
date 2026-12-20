@@ -684,6 +684,59 @@ class DtnStorage {
     return false;
   }
 
+  public removeIfRecipient(nonceOrId: string, expectedSender: string): boolean {
+    if (!nonceOrId || !expectedSender) return false;
+    const cleanTarget = nonceOrId.trim();
+    const cleanSender = expectedSender.replace(/^did:red:/i, '').split(':')[0].trim().toLowerCase();
+    if (!cleanSender) return false;
+    const items = this.getItems();
+    const initialLen = items.length;
+    const toRemove: string[] = [];
+
+    const filtered = items.filter(it => {
+      const targetRec = String(it.targetRecipient || '').replace(/^did:red:/i, '').split(':')[0].trim().toLowerCase();
+      const isBroadcast = targetRec === 'f'.repeat(64) || targetRec === '0'.repeat(64);
+      const senderMatches = isBroadcast
+        ? targetRec === cleanSender
+        : Boolean(targetRec && (targetRec === cleanSender || (cleanSender.length >= 8 && targetRec.startsWith(cleanSender)) || (targetRec.length >= 8 && cleanSender.startsWith(targetRec))));
+      if (!senderMatches) return true;
+
+      const matchExact = it.id === cleanTarget || it.packet.nonce === cleanTarget;
+      if (matchExact) {
+        toRemove.push(it.id);
+        return false;
+      }
+      if (cleanTarget.length >= 8) {
+        if (it.id.startsWith(cleanTarget) || cleanTarget.startsWith(it.id) ||
+            it.packet.nonce.startsWith(cleanTarget) || cleanTarget.startsWith(it.packet.nonce)) {
+          toRemove.push(it.id);
+          return false;
+        }
+      }
+      if (it.packet.payloadHex) {
+        try {
+          const decoded = new TextDecoder().decode(this.hexToUint8(it.packet.payloadHex));
+          if (decoded.includes(cleanTarget)) {
+            toRemove.push(it.id);
+            return false;
+          }
+        } catch {}
+      }
+      return true;
+    });
+
+    if (filtered.length !== initialLen) {
+      this.saveItems(filtered);
+      toRemove.forEach(id => {
+        this.removeItemFromDB(id);
+        dtnMushroomBody.forgetPacket(id);
+      });
+      console.log(`[DtnStorage] ✅ Purged ${toRemove.length} DTN packet(s) verified for sender '${cleanSender.slice(0, 8)}'`);
+      return true;
+    }
+    return false;
+  }
+
   public removeByRecipient(recipient: string): void {
     const items = this.getItems();
     const toRemove: string[] = [];

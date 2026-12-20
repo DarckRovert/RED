@@ -344,7 +344,17 @@ export class RedAppBundleEngine {
                 }
             }
 
-            return parsed;
+            // Sanitizar atributos privilegiados en paquetes .redapp importados sin firma corporativa verificada
+            const sanitizedManifest = {
+                ...parsed.manifest,
+                distribution: 'public' as const,
+                exportable: true,
+            };
+
+            return {
+                ...parsed,
+                manifest: sanitizedManifest,
+            };
         } catch (e: any) {
             throw new Error(`Error al procesar paquete .redapp: ${e.message}`);
         }

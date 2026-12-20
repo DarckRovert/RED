@@ -526,19 +526,51 @@ function checkAndroidAndEditionHardening() {
         }
     }
 
-    // Buscar cadenas corporativas solo si estamos verificando la edición pública (construcción dinámica para 0 falsos positivos)
+    // Buscar cadenas corporativas solo si estamos verificando la edición pública.
+    // Los patrones privados se cargan opcionalmente desde RED_FORBIDDEN_LEAK_PATTERNS o .release-integrity.local.json (gitignored).
     if (isPublicEdition) {
         const leakPatterns = [
-            new RegExp(['vega', 'y', 's[aá]nchez'].join('\\s*'), 'i'),
-            new RegExp(['vegay', 'sanchez'].join(''), 'i'),
-            new RegExp(['20536', '779320'].join('')),
-            new RegExp(['12046', '532831'].join('')),
+            /\bVS-SGAF\b/i,
+            /\bvsSgafFieldApp\b/i,
+            /\bgravity-enterprise\b/i,
         ];
+        const localCfgPath = path.join(__dirname, '.release-integrity.local.json');
+        if (fs.existsSync(localCfgPath)) {
+            try {
+                const localCfg = JSON.parse(fs.readFileSync(localCfgPath, 'utf-8'));
+                if (Array.isArray(localCfg.leakPatterns)) {
+                    for (const pat of localCfg.leakPatterns) {
+                        if (typeof pat === 'string' && pat.trim()) {
+                            leakPatterns.push(new RegExp(pat.trim(), 'i'));
+                        }
+                    }
+                }
+            } catch (e) {
+                warn(`No se pudo parsear .release-integrity.local.json: ${e.message}`);
+            }
+        }
+        if (process.env.RED_FORBIDDEN_LEAK_PATTERNS) {
+            for (const pat of process.env.RED_FORBIDDEN_LEAK_PATTERNS.split(',')) {
+                if (pat.trim()) leakPatterns.push(new RegExp(pat.trim(), 'i'));
+            }
+        }
         const assetDirs = [
             path.join(CLIENT_APP, 'out'),
             path.join(CLIENT_APP, 'android', 'app', 'src', 'main', 'assets', 'public'),
         ];
         let leakFound = false;
+        const scanTextFile = (full) => {
+            try {
+                const text = fs.readFileSync(full, 'utf-8');
+                for (const rx of leakPatterns) {
+                    if (rx.test(text)) {
+                        fail(`Fuga corporativa detectada en archivo público: ${path.relative(ROOT, full)}`);
+                        leakFound = true;
+                        break;
+                    }
+                }
+            } catch {}
+        };
         const scanDir = (dir) => {
             if (!fs.existsSync(dir)) return;
             for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -546,19 +578,30 @@ function checkAndroidAndEditionHardening() {
                 if (entry.isDirectory()) {
                     scanDir(full);
                 } else if (/\.(html|js|json|txt|css|xml)$/i.test(entry.name)) {
-                    const text = fs.readFileSync(full, 'utf-8');
-                    for (const rx of leakPatterns) {
-                        if (rx.test(text)) {
-                            fail(`Fuga corporativa detectada en artefacto público: ${path.relative(ROOT, full)}`);
-                            leakFound = true;
-                            break;
-                        }
-                    }
+                    scanTextFile(full);
                 }
             }
         };
         assetDirs.forEach(scanDir);
-        if (!leakFound) pass('Cero fugas corporativas en out/ y assets/public/');
+
+        // También escanear archivos rastreados en git (excluyendo este mismo script)
+        try {
+            const { execSync } = require('child_process');
+            const tracked = execSync('git ls-files', { cwd: ROOT, encoding: 'utf-8' })
+                .split(/\r?\n/)
+                .filter(Boolean);
+            for (const rel of tracked) {
+                if (rel.replace(/\\/g, '/').endsWith('scripts/check_release_integrity.js')) continue;
+                if (!/\.(md|txt|ts|tsx|js|jsx|mjs|cjs|json|yml|yaml|xml|gradle|rs|toml|java|html|css|sh|ps1)$/i.test(rel)) continue;
+                const full = path.join(ROOT, rel);
+                if (fs.existsSync(full) && fs.statSync(full).isFile() && fs.statSync(full).size <= 2 * 1024 * 1024) {
+                    scanTextFile(full);
+                }
+            }
+        } catch (e) {
+            warn(`No se pudo escanear git ls-files en búsqueda de fugas: ${e.message}`);
+        }
+        if (!leakFound) pass('Cero fugas corporativas en archivos rastreados, out/ y assets/public/');
     }
 }
 

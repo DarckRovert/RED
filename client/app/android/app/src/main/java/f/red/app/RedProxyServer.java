@@ -16,9 +16,13 @@ import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Collections;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -71,8 +75,9 @@ public class RedProxyServer {
         "8.8.8.8"          // Google DNS Anycast
     };
 
-    // Rastreo de sockets activos para cierre limpio
+    // Rastreo de sockets activos y hilos de pipe para cierre limpio
     private final ConcurrentHashMap<Long, Socket> activeSockets = new ConcurrentHashMap<>();
+    private final Set<Thread> activePipeThreads = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final AtomicLong connectionIdGen = new AtomicLong(0);
 
     // Caché DNS estática y dinámica para evadir secuestro o bloqueo de UDP 53 sin saldo
@@ -140,7 +145,14 @@ public class RedProxyServer {
             serverSocket.setReuseAddress(true);
             serverSocket.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), boundPort), 50);
             isRunning.set(true);
-            workerPool = Executors.newCachedThreadPool();
+            workerPool = new ThreadPoolExecutor(
+                4,
+                32,
+                60L,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(64),
+                new ThreadPoolExecutor.AbortPolicy()
+            );
 
             serverThread = new Thread(() -> {
                 Log.i(TAG, "⚡ RedProxyServer INICIADO y LISTO en 127.0.0.1:" + boundPort + " [Zero-Rating: " + activeProvider + "]");
@@ -194,11 +206,15 @@ public class RedProxyServer {
             }
         } catch (Exception ignored) {}
 
-        // Cerrar todas las conexiones activas
+        // Cerrar todas las conexiones activas e interrumpir hilos de pipe
         for (Socket s : activeSockets.values()) {
             closeQuietly(s);
         }
         activeSockets.clear();
+        for (Thread t : activePipeThreads) {
+            t.interrupt();
+        }
+        activePipeThreads.clear();
 
         if (workerPool != null) {
             workerPool.shutdownNow();
@@ -280,16 +296,56 @@ public class RedProxyServer {
         return tunnelMode;
     }
 
+    private boolean isLiteralIp(String host) {
+        if (host == null || host.isEmpty()) return false;
+        String clean = host.trim();
+        if (clean.startsWith("[") && clean.endsWith("]")) {
+            clean = clean.substring(1, clean.length() - 1);
+        }
+        // IPv4 literal check
+        if (clean.matches("^(\\d{1,3}\\.){3}\\d{1,3}$")) {
+            for (String p : clean.split("\\.")) {
+                int v = Integer.parseInt(p);
+                if (v < 0 || v > 255) return false;
+            }
+            return true;
+        }
+        // IPv6 literal check (contains ':' and only hex/:/.)
+        return clean.contains(":") && clean.matches("^[0-9a-fA-F:.]+$");
+    }
+
+    private boolean isBlockedTarget(InetAddress addr) {
+        return addr == null
+                || addr.isLoopbackAddress()
+                || addr.isAnyLocalAddress()
+                || addr.isLinkLocalAddress()
+                || addr.isSiteLocalAddress()
+                || addr.isMulticastAddress();
+    }
+
+    private String escapeHtml(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
+    }
+
     /**
      * Resuelve host de forma resiliente contra secuestro y bloqueo DNS en redes sin saldo
      */
     private InetAddress resolveHostResilient(String host) {
         if (host == null || host.isEmpty()) return null;
 
-        // 1. Si el host ya es una IP numérica directa
-        try {
-            return InetAddress.getByName(host);
-        } catch (Exception ignored) {}
+        // 1. Solo llamar getByName directo si el host ya es una IP literal (no consultar DNS antes del caché)
+        if (isLiteralIp(host)) {
+            try {
+                return InetAddress.getByName(host);
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
 
         String lower = host.toLowerCase().trim();
 
@@ -390,8 +446,14 @@ public class RedProxyServer {
 
         Socket remoteSocket = null;
         try {
-            // Estrategia 1: Conexión directa mediante resolución DNS resiliente
+            // Estrategia 1: Conexión directa mediante resolución DNS resiliente (bloqueando loopback/LAN)
             InetAddress targetAddr = resolveHostResilient(host);
+            if (isBlockedTarget(targetAddr)) {
+                byte[] forbidden = "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n\r\nDestino local/privado bloqueado por seguridad.\r\n".getBytes();
+                clientOut.write(forbidden);
+                clientOut.flush();
+                return;
+            }
             if (targetAddr != null) {
                 try {
                     remoteSocket = new Socket();
@@ -468,31 +530,43 @@ public class RedProxyServer {
 
             Socket finalRemote = remoteSocket;
             Thread clientToRemote = new Thread(() -> {
-                pipeStream(clientIn, remoteOut, bytesUploaded);
-                closeQuietly(finalRemote);
+                try {
+                    pipeStream(clientIn, remoteOut, bytesUploaded);
+                } finally {
+                    closeQuietly(finalRemote);
+                }
             }, "ProxyPipe-ClientToRemote");
 
             Thread remoteToClient = new Thread(() -> {
-                pipeStream(remoteIn, clientOut, bytesDownloaded);
-                closeQuietly(clientSocket);
+                try {
+                    pipeStream(remoteIn, clientOut, bytesDownloaded);
+                } finally {
+                    closeQuietly(clientSocket);
+                }
             }, "ProxyPipe-RemoteToClient");
 
+            activePipeThreads.add(clientToRemote);
+            activePipeThreads.add(remoteToClient);
             clientToRemote.start();
             remoteToClient.start();
 
             try { clientToRemote.join(); } catch (InterruptedException ignored) {}
             try { remoteToClient.join(); } catch (InterruptedException ignored) {}
+            activePipeThreads.remove(clientToRemote);
+            activePipeThreads.remove(remoteToClient);
 
         } catch (Exception e) {
             try {
+                String safeHost = escapeHtml(host);
+                String safeMsg = escapeHtml(e.getMessage());
                 String errorMsg = "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n" +
                         "<html><body style='background:#050a0f;color:#e2e8f0;font-family:monospace;padding:24px;text-align:center;'>" +
                         "<h2 style='color:#38bdf8;'>🛡️ RED CYBERTUNNEL PROXY</h2>" +
-                        "<p style='color:#f87171;'>Bloqueo de red celular detectado para: <strong>" + host + "</strong></p>" +
+                        "<p style='color:#f87171;'>Bloqueo de red celular detectado para: <strong>" + safeHost + "</strong></p>" +
                         "<p style='font-size:12px;color:#94a3b8;max-width:500px;margin:12px auto;'>" +
                         "La operadora móvil está filtrando el tráfico fuera de su lista blanca. " +
                         "Abre la aplicación RED y pulsa en <strong>'Abrir Navegador RED'</strong> para navegar sin restricciones vía túnel soberano.</p>" +
-                        "<p style='font-size:10px;color:#64748b;'>Detalle: " + e.getMessage() + "</p>" +
+                        "<p style='font-size:10px;color:#64748b;'>Detalle: " + safeMsg + "</p>" +
                         "</body></html>";
                 clientOut.write(errorMsg.getBytes());
                 clientOut.flush();
@@ -578,8 +652,14 @@ public class RedProxyServer {
 
         Socket remoteSocket = null;
         try {
-            // Estrategia 1: Conexión directa
+            // Estrategia 1: Conexión directa (bloqueando loopback/LAN)
             InetAddress targetAddr = resolveHostResilient(host);
+            if (isBlockedTarget(targetAddr)) {
+                byte[] forbidden = "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n\r\nDestino local/privado bloqueado por seguridad.\r\n".getBytes();
+                clientOut.write(forbidden);
+                clientOut.flush();
+                return;
+            }
             if (targetAddr != null) {
                 try {
                     remoteSocket = new Socket();
@@ -672,7 +752,7 @@ public class RedProxyServer {
                     remoteOut.write(("Host: " + activeSniHost + "\r\n").getBytes());
                     remoteOut.write(("X-Forwarded-Host: " + host + "\r\n").getBytes());
                     remoteOut.write(("X-RED-Destination-URI: " + uri + "\r\n").getBytes());
-                    remoteOut.write(("X-RED-ZeroRating-Tunnel: v126.6.1\r\n").getBytes());
+                    remoteOut.write(("X-RED-ZeroRating-Tunnel: v126.6.2\r\n").getBytes());
                     bytesUploaded.addAndGet(("Host: " + activeSniHost + "\r\n").length());
                     hostInjected = true;
                     continue;

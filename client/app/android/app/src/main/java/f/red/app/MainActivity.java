@@ -68,7 +68,18 @@ public class MainActivity extends BridgeActivity {
                 @Override
                 public void onPermissionRequest(final android.webkit.PermissionRequest request) {
                     runOnUiThread(() -> {
-                        request.grant(request.getResources());
+                        android.net.Uri origin = request.getOrigin();
+                        String scheme = origin != null && origin.getScheme() != null ? origin.getScheme().toLowerCase() : "";
+                        String host = origin != null && origin.getHost() != null ? origin.getHost().toLowerCase() : "";
+                        boolean isTrustedLocal =
+                                ("localhost".equals(host) || "127.0.0.1".equals(host)) &&
+                                ("https".equals(scheme) || "http".equals(scheme) || "capacitor".equals(scheme));
+                        if (isTrustedLocal) {
+                            request.grant(request.getResources());
+                        } else {
+                            android.util.Log.w("MainActivity", "Denied WebView permission request from untrusted origin: " + origin);
+                            request.deny();
+                        }
                     });
                 }
 

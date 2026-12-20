@@ -414,8 +414,15 @@ async fn start_node(data_dir: PathBuf, port: u16, bootstrap: Vec<String>) -> any
     let consensus_api = consensus.clone();
     let data_dir_amber = data_dir.clone();
     tokio::spawn(async move {
-        // Rate limiter: 200 req/min for localhost, 30 para remoto
+        // Rate limiter: 200 req/min for localhost, 30 para remoto + cleanup cada 60s
         let limiter = RateLimiter::new(200, std::time::Duration::from_secs(60));
+        let limiter_cleanup = limiter.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                limiter_cleanup.cleanup();
+            }
+        });
 
         let ai_copilot = std::sync::Arc::new(ai_copilot::AICopilotEngine::new());
         let guardian_engine = guardian::GuardianEngine::from_env(ai_copilot.clone());
@@ -549,7 +556,12 @@ async fn start_node(data_dir: PathBuf, port: u16, bootstrap: Vec<String>) -> any
                     if let Ok(val) = serde_json::from_slice::<serde_json::Value>(payload) {
                         if val.get("msg_type").and_then(|v| v.as_str()) == Some("social_delete") {
                             if let Some(post_id) = val.get("post_id").and_then(|v| v.as_str()) {
-                                social_store_clone.delete_post(post_id);
+                                let sender_hex = msg.sender.to_hex();
+                                if let Some(post) = social_store_clone.get_post(post_id) {
+                                    if post.author_hash.eq_ignore_ascii_case(&sender_hex) {
+                                        social_store_clone.delete_post(post_id);
+                                    }
+                                }
                             }
                         } else if let Ok(post) = serde_json::from_value::<social::SocialPost>(val) {
                             // FIX: Remove 'is_following' restriction to allow global mesh discovery
@@ -726,10 +738,7 @@ async fn start_node(data_dir: PathBuf, port: u16, bootstrap: Vec<String>) -> any
             warn!("⚠️  RED_PASSWORD not set — HTTP API is accessible without auth (dev mode)");
         }
 
-        let router = build_router(state.clone()).layer(axum::middleware::from_fn_with_state(
-            state,
-            auth::auth_middleware,
-        ));
+        let router = build_router(state);
 
         let http_host = std::env::var("RED_HTTP_HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
         let http_addr = format!("{}:7333", http_host);
