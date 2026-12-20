@@ -1,4 +1,4 @@
-# Métricas de Rendimiento & Baselines — RED v126.6.0
+# Métricas de Rendimiento & Baselines — RED v126.6.3
 
 Este documento formaliza las mediciones empíricas de rendimiento, latencia de algoritmos criptográficos, rendimiento de la red de malla, sincronización Kuramoto y consumo energético en dispositivos móviles reales.
 

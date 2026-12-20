@@ -2,7 +2,8 @@
  * editionCatalog.ts — Catálogo Oficial de Mini-Apps por Edición de RED
  *
  * Separa estrictamente la Edición Pública ("public", 4 MiniApps públicas)
- * de la Edición Corporativa ("vs", 4 MiniApps corporativas + 4 públicas).
+ * de la Edición Privada ("vs", solo MiniApps privadas por defecto;
+ * las públicas son opt-in vía NEXT_PUBLIC_RED_INCLUDE_PUBLIC_APPS='true').
  */
 
 import { RedAppBundle } from './RedSDKTypes';
