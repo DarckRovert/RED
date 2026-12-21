@@ -1,4 +1,4 @@
-# Guía de Contribución — RED v126.6.3
+# Guía de Contribución — RED v126.6.4
 
 Bienvenido al proyecto **RED (Red Criptográfica Off-Grid & P2P Mesh)**. Para mantener la integridad matemática, la seguridad zero-trust y la estabilidad en dispositivos reales, todas las contribuciones deben seguir estas directrices.
 
