@@ -32,13 +32,21 @@ use tracing::{debug, error, info, warn};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RelayMessage {
-    /// Client registration with its public identity hash
+    /// Server-issued challenge nonce upon WebSocket connect
+    Challenge {
+        nonce: String,
+    },
+    /// Client registration with its public identity hash (and optional Ed25519 proof)
     Register {
         peer_id: String,
         #[serde(default)]
         version: Option<String>,
         #[serde(default)]
         push_endpoint: Option<String>,
+        #[serde(default)]
+        pubkey_hex: Option<String>,
+        #[serde(default)]
+        signature_hex: Option<String>,
     },
     /// Direct message or encrypted envelope relay
     Relay {
@@ -99,6 +107,8 @@ pub struct RelayStats {
 pub struct BlindRelayState {
     /// Active peer connections: peer_id (clean hex) -> (conn_id, channel sender)
     peers: Arc<RwLock<HashMap<String, (u64, mpsc::Sender<WsMessage>)>>>,
+    /// Verified Ed25519 public keys pinned per peer_id (hex 32B)
+    pinned_pubkeys: Arc<RwLock<HashMap<String, String>>>,
     /// Registered push endpoints for offline waking: peer_id -> push URL
     push_endpoints: Arc<RwLock<HashMap<String, String>>>,
     /// Persistent encrypted mailbox for offline sleeping nodes (max 64 envelopes per peer, 7-day TTL)
@@ -188,6 +198,7 @@ impl BlindRelayState {
 
         Self {
             peers: Arc::new(RwLock::new(HashMap::new())),
+            pinned_pubkeys: Arc::new(RwLock::new(HashMap::new())),
             push_endpoints: Arc::new(RwLock::new(HashMap::new())),
             offline_mailbox: Arc::new(RwLock::new(loaded_mailbox)),
             mailbox_path,
@@ -253,6 +264,90 @@ impl BlindRelayState {
     }
 
     /// Register a peer connection with an explicit connection ID, optionally binding a validated HTTPS UnifiedPush endpoint and draining offline mailbox
+    fn verify_registration_proof(
+        peer_id: &str,
+        nonce: &str,
+        pubkey_hex: Option<&str>,
+        signature_hex: Option<&str>,
+    ) -> Result<Option<String>, &'static str> {
+        let require_auth = std::env::var("RED_RELAY_REQUIRE_AUTH")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        let (Some(pub_h), Some(sig_h)) = (
+            pubkey_hex.map(str::trim).filter(|s| !s.is_empty()),
+            signature_hex.map(str::trim).filter(|s| !s.is_empty()),
+        ) else {
+            return if require_auth {
+                Err("Relay authentication required (pubkey_hex + signature_hex)")
+            } else {
+                Ok(None)
+            };
+        };
+        let pub_bytes = hex::decode(pub_h).map_err(|_| "Invalid pubkey_hex")?;
+        let sig_bytes = hex::decode(sig_h).map_err(|_| "Invalid signature_hex")?;
+        let pub_arr: [u8; 32] = pub_bytes.try_into().map_err(|_| "pubkey must be 32 bytes")?;
+        let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| "signature must be 64 bytes")?;
+        let blake_id = hex::encode(blake3::hash(&pub_arr).as_bytes());
+        let sha_id = hex::encode(red_core::crypto::hashing::sha256_hash(&pub_arr));
+        if !peer_id.eq_ignore_ascii_case(&blake_id) && !peer_id.eq_ignore_ascii_case(&sha_id) {
+            return Err("pubkey_hex does not match peer_id hash");
+        }
+        let vk = ed25519_dalek::VerifyingKey::from_bytes(&pub_arr)
+            .map_err(|_| "Invalid Ed25519 pubkey")?;
+        let sig = ed25519_dalek::Signature::from_bytes(&sig_arr);
+        let msg = format!("red-relay-register:v1:{}:{}", nonce, peer_id);
+        vk.verify_strict(msg.as_bytes(), &sig)
+            .map_err(|_| "Invalid Ed25519 registration signature")?;
+        Ok(Some(pub_h.to_lowercase()))
+    }
+
+    pub async fn register_peer_with_conn_auth(
+        &self,
+        peer_id: &str,
+        push_endpoint: Option<String>,
+        tx: mpsc::Sender<WsMessage>,
+        conn_id: u64,
+        verified_pubkey: Option<String>,
+    ) -> Result<(), &'static str> {
+        let clean = Self::clean_id(peer_id);
+        if clean.is_empty()
+            || clean.len() > 128
+            || !clean
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return Err("Invalid peer_id");
+        }
+
+        // Anti-hijack: do not allow unauthenticated registration to overwrite pinned or live peer_id
+        {
+            let pinned = self.pinned_pubkeys.read().await;
+            if let Some(expected_pub) = pinned.get(&clean) {
+                match verified_pubkey.as_deref() {
+                    Some(vp) if vp.eq_ignore_ascii_case(expected_pub) => {}
+                    _ => return Err("peer_id is cryptographically pinned; valid signature required"),
+                }
+            }
+        }
+        if verified_pubkey.is_none() {
+            let lock = self.peers.read().await;
+            if let Some((existing_conn, existing_tx)) = lock.get(&clean) {
+                if *existing_conn != conn_id && !existing_tx.is_closed() {
+                    return Err("peer_id already active; authenticated takeover required");
+                }
+            }
+        }
+        if let Some(ref vp) = verified_pubkey {
+            self.pinned_pubkeys.write().await.insert(clean.clone(), vp.clone());
+        }
+
+        if self.register_peer_with_conn(&clean, push_endpoint, tx, conn_id).await {
+            Ok(())
+        } else {
+            Err("Registration failed or relay full")
+        }
+    }
+
     pub async fn register_peer_with_conn(
         &self,
         peer_id: &str,
@@ -640,6 +735,19 @@ pub async fn handle_relay_socket(socket: WebSocket, state: BlindRelayState) {
         }
     });
 
+    // Issue cryptographically random challenge nonce (256 bits via OS CSPRNG UUIDv4 x2)
+    let challenge_nonce = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    let challenge_msg = RelayMessage::Challenge {
+        nonce: challenge_nonce.clone(),
+    };
+    if let Ok(ch_json) = serde_json::to_string(&challenge_msg) {
+        let _ = tx.send(WsMessage::Text(ch_json)).await;
+    }
+
     // Inbound handling loop
     let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
     let registered_id_slot: Arc<tokio::sync::Mutex<Option<String>>> =
@@ -654,43 +762,73 @@ pub async fn handle_relay_socket(socket: WebSocket, state: BlindRelayState) {
                 WsMessage::Text(text) => {
                     if let Ok(relay_msg) = serde_json::from_str::<RelayMessage>(&text) {
                         match relay_msg {
+                            RelayMessage::Challenge { .. } => {}
                             RelayMessage::Register {
                                 peer_id,
                                 push_endpoint,
+                                pubkey_hex,
+                                signature_hex,
                                 ..
                             } => {
                                 let clean = BlindRelayState::clean_id(&peer_id);
+                                let auth_res = BlindRelayState::verify_registration_proof(
+                                    &clean,
+                                    &challenge_nonce,
+                                    pubkey_hex.as_deref(),
+                                    signature_hex.as_deref(),
+                                );
+                                let verified_pub = match auth_res {
+                                    Ok(vp) => vp,
+                                    Err(err_txt) => {
+                                        let err_ack = RelayMessage::Ack {
+                                            status: "error".to_string(),
+                                            target: Some(clean),
+                                            details: Some(err_txt.to_string()),
+                                        };
+                                        if let Ok(err_json) = serde_json::to_string(&err_ack) {
+                                            let _ = tx.send(WsMessage::Text(err_json)).await;
+                                        }
+                                        continue;
+                                    }
+                                };
                                 // Record id before registration awaits so teardown always cleans up if send_task exits early
                                 let prev_slot_id = registered_id_recv.lock().await.replace(clean.clone());
-                                if state_clone
-                                    .register_peer_with_conn(&clean, push_endpoint, tx.clone(), conn_id)
+                                match state_clone
+                                    .register_peer_with_conn_auth(
+                                        &clean,
+                                        push_endpoint,
+                                        tx.clone(),
+                                        conn_id,
+                                        verified_pub,
+                                    )
                                     .await
                                 {
-                                    // If re-registering a different peer_id on same socket, unregister previous conn
-                                    if let Some(prev) = registered_id.replace(clean.clone()) {
-                                        if prev != clean {
-                                            state_clone.unregister_peer_conn(&prev, conn_id).await;
+                                    Ok(()) => {
+                                        // If re-registering a different peer_id on same socket, unregister previous conn
+                                        if let Some(prev) = registered_id.replace(clean.clone()) {
+                                            if prev != clean {
+                                                state_clone.unregister_peer_conn(&prev, conn_id).await;
+                                            }
+                                        }
+                                        let ack = RelayMessage::Ack {
+                                            status: "registered".to_string(),
+                                            target: Some(clean),
+                                            details: None,
+                                        };
+                                        if let Ok(ack_json) = serde_json::to_string(&ack) {
+                                            let _ = tx.send(WsMessage::Text(ack_json)).await;
                                         }
                                     }
-                                    let ack = RelayMessage::Ack {
-                                        status: "registered".to_string(),
-                                        target: Some(clean),
-                                        details: None,
-                                    };
-                                    if let Ok(ack_json) = serde_json::to_string(&ack) {
-                                        let _ = tx.send(WsMessage::Text(ack_json)).await;
-                                    }
-                                } else {
-                                    *registered_id_recv.lock().await = prev_slot_id;
-                                    let err_ack = RelayMessage::Ack {
-                                        status: "error".to_string(),
-                                        target: Some(clean),
-                                        details: Some(
-                                            "Registration failed or relay full".to_string(),
-                                        ),
-                                    };
-                                    if let Ok(err_json) = serde_json::to_string(&err_ack) {
-                                        let _ = tx.send(WsMessage::Text(err_json)).await;
+                                    Err(err_txt) => {
+                                        *registered_id_recv.lock().await = prev_slot_id;
+                                        let err_ack = RelayMessage::Ack {
+                                            status: "error".to_string(),
+                                            target: Some(clean),
+                                            details: Some(err_txt.to_string()),
+                                        };
+                                        if let Ok(err_json) = serde_json::to_string(&err_ack) {
+                                            let _ = tx.send(WsMessage::Text(err_json)).await;
+                                        }
                                     }
                                 }
                             }
@@ -857,6 +995,51 @@ mod tests {
             BlindRelayState::clean_id("   AABBCCDDEEFF00112233   "),
             "aabbccddeeff00112233"
         );
+    }
+
+    #[tokio::test]
+    async fn test_challenge_sha256_auth_and_anti_hijack() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let pk_bytes = sk.verifying_key().to_bytes();
+        let pk_hex = hex::encode(pk_bytes);
+        let did_sha256 = hex::encode(red_core::crypto::hashing::sha256_hash(&pk_bytes));
+        let nonce = "a1b2c3d4e5f6";
+        let msg = format!("red-relay-register:v1:{}:{}", nonce, did_sha256);
+        let sig_hex = hex::encode(sk.sign(msg.as_bytes()).to_bytes());
+
+        // Valid SHA-256 Ed25519 proof (matches vs_red_bridge.py)
+        let ok = BlindRelayState::verify_registration_proof(
+            &did_sha256,
+            nonce,
+            Some(&pk_hex),
+            Some(&sig_hex),
+        );
+        assert_eq!(ok.unwrap().as_deref(), Some(pk_hex.as_str()));
+
+        // Invalid signature rejected
+        let bad_sig = hex::encode([0u8; 64]);
+        assert!(BlindRelayState::verify_registration_proof(
+            &did_sha256,
+            nonce,
+            Some(&pk_hex),
+            Some(&bad_sig),
+        )
+        .is_err());
+
+        // Pinning blocks unauthenticated hijack
+        let relay = BlindRelayState::new(100);
+        let (tx1, _rx1) = mpsc::channel(4);
+        let (tx2, _rx2) = mpsc::channel(4);
+        assert!(relay
+            .register_peer_with_conn_auth(&did_sha256, None, tx1, 1, Some(pk_hex.clone()))
+            .await
+            .is_ok());
+        assert!(relay
+            .register_peer_with_conn_auth(&did_sha256, None, tx2, 2, None)
+            .await
+            .is_err());
     }
 
     #[tokio::test]

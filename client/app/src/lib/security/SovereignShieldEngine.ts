@@ -1,3 +1,4 @@
+import { RedShieldPlugin } from '../capacitorPlugins';
 /**
  * SovereignShieldEngine.ts — RED Sovereign Mesh OS
  * Motor Soberano de Defensa de Dispositivo, Caller ID & Anti-Spam
@@ -94,7 +95,7 @@ export interface HardwareKineticHealth {
 }
 
 // ── Plugin Nativo Capacitor ──────────────────────────────────────────────────
-export const RedShield = registerPlugin<any>("RedShield");
+export const RedShield = RedShieldPlugin;
 
 // ── Prefijos Oficiales de Emergencia (Inviolables) ───────────────────────────
 const EMERGENCY_NUMBERS = new Set([

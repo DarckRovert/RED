@@ -451,17 +451,20 @@ export class SettingsManager {
             root.classList.add('mode-familiar');
         }
 
-        // 5. Protección de Privacidad Nativa (FLAG_SECURE en Android)
+        // 5. Protección de Privacidad Nativa (FLAG_SECURE obligatorio e inmutable en edición corporativa 'vs')
         if (typeof window !== 'undefined') {
-            localStorage.setItem('red_privacy_screen', prefs.privacyScreen ? 'true' : 'false');
-            import('@capacitor/core').then(({ Capacitor, registerPlugin }) => {
+            const isCorpVs = (process.env.NEXT_PUBLIC_RED_EDITION || 'public').trim().toLowerCase() === 'vs';
+            const effectivePrivacy = isCorpVs ? true : prefs.privacyScreen;
+            localStorage.setItem('red_privacy_screen', effectivePrivacy ? 'true' : 'false');
+            import('@capacitor/core').then(({ Capacitor }) => {
                 if (Capacitor.isNativePlatform()) {
-                    const PrivacyScreen = registerPlugin<any>('PrivacyScreen');
-                    if (prefs.privacyScreen) {
-                        PrivacyScreen.enable().catch(() => {});
-                    } else {
-                        PrivacyScreen.disable().catch(() => {});
-                    }
+                    import('./capacitorPlugins').then(({ PrivacyScreenPlugin }) => {
+                        if (effectivePrivacy) {
+                            PrivacyScreenPlugin.enable().catch(() => {});
+                        } else {
+                            PrivacyScreenPlugin.disable().catch(() => {});
+                        }
+                    }).catch(() => {});
                 }
             }).catch(() => {});
         }

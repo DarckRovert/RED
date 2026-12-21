@@ -25,9 +25,16 @@ const builtinDir = path.join(CLIENT_APP, 'src/lib/miniapp/builtin');
 const builtinFiles = fs.readdirSync(builtinDir).filter(f => f.endsWith('.ts'));
 assert(builtinFiles.length === 4, `Exactamente 4 MiniApps públicas en builtin/ (encontradas: ${builtinFiles.length})`);
 assert(!builtinFiles.some(f => /^vs[A-Z].*App\.ts$/i.test(f)), 'No hay bundles corporativos privados en el repo público');
+const localCfgPath = path.join(RED_ROOT, '.release-integrity.local.json');
+const privatePatterns = fs.existsSync(localCfgPath)
+    ? (JSON.parse(fs.readFileSync(localCfgPath, 'utf8')).privatePatterns || []).map(p => String(p).toLowerCase())
+    : [];
 for (const f of builtinFiles) {
-    const txt = fs.readFileSync(path.join(builtinDir, f), 'utf8');
-    assert(!txt.includes('com.vegaysanchez'), `${f} libre de namespaces privados`);
+    const low = fs.readFileSync(path.join(builtinDir, f), 'utf8').toLowerCase();
+    for (const pat of privatePatterns) {
+        assert(!low.includes(pat), `${f} libre de patrón privado '${pat}'`);
+    }
+    assert(!/\bcom\.[a-z0-9_]+\.vs\b/i.test(low), `${f} libre de namespaces privados`);
 }
 
 console.log('\n── 2. Mecanismo de Ediciones, Purga y Bloqueo de Exportación ──');

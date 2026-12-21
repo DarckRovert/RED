@@ -195,8 +195,8 @@ impl OnionRouter {
                     payload: current_payload.clone(),
                 }
             } else {
-                // BUG-2 FIX: was `route.hops.len() - i`, now correctly `route.hops.len() - 1 - i`
-                let next_hop = &route.hops[route.hops.len() - 1 - i];
+                // For hop index (len - 1 - i), the next hop toward destination is (len - i)
+                let next_hop = &route.hops[route.hops.len() - i];
                 RoutingInfo {
                     next_hop: Some(next_hop.address.to_string()),
                     payload: current_payload.clone(),
@@ -343,5 +343,40 @@ mod tests {
         } else {
             panic!("Expected Replay detected error, got {:?}", result2);
         }
+    }
+
+    #[tokio::test]
+    async fn test_multi_hop_onion_next_hop_progression() {
+        let router = OnionRouter::new(3);
+        let k0 = KeyPair::generate();
+        let k1 = KeyPair::generate();
+        let k2 = KeyPair::generate();
+        let make_hop = |id: u8, addr: &str, kp: &KeyPair| RouteHop {
+            peer_id: crate::network::PeerId::from_bytes([id; 32]),
+            address: addr.parse().unwrap(),
+            public_key: kp.public.clone(),
+        };
+        let route = Route {
+            hops: vec![
+                make_hop(1, "127.0.0.1:7001", &k0),
+                make_hop(2, "127.0.0.1:7002", &k1),
+                make_hop(3, "127.0.0.1:7003", &k2),
+            ],
+        };
+        let secrets = [
+            *k0.secret.as_bytes(),
+            *k1.secret.as_bytes(),
+            *k2.secret.as_bytes(),
+        ];
+        let pkt = router
+            .create_packet(&route, b"secret-msg", &secrets, *k0.public.as_bytes())
+            .unwrap();
+        let r0 = router.peel_layer(&pkt.layers[0], &secrets[0]).await.unwrap();
+        assert_eq!(r0.next_hop.as_deref(), Some("127.0.0.1:7002"));
+        let r1 = router.peel_layer(&pkt.layers[1], &secrets[1]).await.unwrap();
+        assert_eq!(r1.next_hop.as_deref(), Some("127.0.0.1:7003"));
+        let r2 = router.peel_layer(&pkt.layers[2], &secrets[2]).await.unwrap();
+        assert_eq!(r2.next_hop, None);
+        assert!(r2.payload.starts_with(b"secret-msg"));
     }
 }

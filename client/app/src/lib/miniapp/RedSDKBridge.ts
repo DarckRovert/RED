@@ -96,7 +96,7 @@ export class RedSDKBridge {
         this.manifest = manifest;
         this.context = context;
         this.iframeWindow = iframeWindow || null;
-        this.storagePrefix = `red_app_storage_${manifest.id}_`;
+        this.storagePrefix = `red_app_storage::${manifest.id}::`;
         this.onTitleChange = onTitleChange;
     }
 
@@ -600,11 +600,18 @@ export class RedSDKBridge {
             // --- 4. Almacenamiento Aislado y Cifrado AES-256-GCM (Keystore / WebCrypto) ---
             case 'storage.getItem': {
                 this.requirePermission('storage');
-                const fullKey = this.storagePrefix + String(params?.key || '');
-                const rawVal = localStorage.getItem(fullKey);
+                const keyName = String(params?.key || '');
+                const fullKey = this.storagePrefix + keyName;
+                let rawVal = localStorage.getItem(fullKey);
+                let aadKey = `storage:${fullKey}`;
+                if (!rawVal && !this.manifest.id.includes('_')) {
+                    const legacyKey = `red_app_storage_${this.manifest.id}_${keyName}`;
+                    rawVal = localStorage.getItem(legacyKey);
+                    aadKey = `storage:${legacyKey}`;
+                }
                 if (!rawVal) return null;
                 try {
-                    const plainVal = await DeviceKeyVault.decryptText(rawVal, `storage:${fullKey}`);
+                    const plainVal = await DeviceKeyVault.decryptText(rawVal, aadKey);
                     try {
                         return JSON.parse(plainVal);
                     } catch {
@@ -630,6 +637,9 @@ export class RedSDKBridge {
             case 'storage.removeItem':
                 this.requirePermission('storage');
                 localStorage.removeItem(this.storagePrefix + params?.key);
+                if (!this.manifest.id.includes('_')) {
+                    localStorage.removeItem(`red_app_storage_${this.manifest.id}_${params?.key}`);
+                }
                 return { success: true };
 
             case 'storage.clear':
@@ -846,7 +856,7 @@ export class RedSDKBridge {
 
             case 'media.saveVaultMedia': {
                 this.requirePermission('storage');
-                const nsPrefix = `miniapp_${this.manifest.id}_`;
+                const nsPrefix = `miniapp::${this.manifest.id}::`;
                 const idRaw = String(params?.id || '').trim() || `media_${Date.now()}`;
                 const scopedId = idRaw.startsWith(nsPrefix) ? idRaw : `${nsPrefix}${idRaw.replace(/^red_vault:\/\//i, '')}`;
                 const dataUrl = String(params?.dataUrl || '');
@@ -859,23 +869,33 @@ export class RedSDKBridge {
 
             case 'media.getVaultMedia': {
                 this.requirePermission('storage');
-                const nsPrefix = `miniapp_${this.manifest.id}_`;
+                const nsPrefix = `miniapp::${this.manifest.id}::`;
                 const idOrUri = String(params?.idOrUri || '').trim();
                 if (!idOrUri) return { dataUrl: '' };
                 const bareId = idOrUri.replace(/^red_vault:\/\//i, '');
                 const scopedId = bareId.startsWith(nsPrefix) ? bareId : `${nsPrefix}${bareId}`;
-                const dataUrl = await indexedMediaVault.resolveMediaUrl(`red_vault://${scopedId}`);
+                let dataUrl = await indexedMediaVault.resolveMediaUrl(`red_vault://${scopedId}`);
+                if (!dataUrl && !this.manifest.id.includes('_')) {
+                    const legacyPrefix = `miniapp_${this.manifest.id}_`;
+                    const legacyId = bareId.startsWith(legacyPrefix) ? bareId : `${legacyPrefix}${bareId}`;
+                    dataUrl = await indexedMediaVault.resolveMediaUrl(`red_vault://${legacyId}`);
+                }
                 return { dataUrl: dataUrl || '' };
             }
 
             case 'media.deleteVaultMedia': {
                 this.requirePermission('storage');
-                const nsPrefix = `miniapp_${this.manifest.id}_`;
+                const nsPrefix = `miniapp::${this.manifest.id}::`;
                 const idOrUri = String(params?.idOrUri || '').trim();
                 if (idOrUri) {
                     const bareId = idOrUri.replace(/^red_vault:\/\//i, '');
                     const scopedId = bareId.startsWith(nsPrefix) ? bareId : `${nsPrefix}${bareId}`;
                     await indexedMediaVault.deleteMedia(scopedId);
+                    if (!this.manifest.id.includes('_')) {
+                        const legacyPrefix = `miniapp_${this.manifest.id}_`;
+                        const legacyId = bareId.startsWith(legacyPrefix) ? bareId : `${legacyPrefix}${bareId}`;
+                        await indexedMediaVault.deleteMedia(legacyId);
+                    }
                 }
                 return { deleted: true };
             }

@@ -47,11 +47,11 @@ impl GF256 {
     }
 
     #[inline(always)]
-    fn inv(&self, a: u8) -> u8 {
+    fn inv(&self, a: u8) -> Option<u8> {
         if a == 0 {
-            panic!("Zero has no inverse in GF(256)");
+            return None;
         }
-        self.exp[255 - self.log[a as usize] as usize]
+        Some(self.exp[255 - self.log[a as usize] as usize])
     }
 }
 
@@ -117,7 +117,7 @@ impl FecEncoder {
             let y_j = (128 + j) as u8;
             for i in 0..self.k {
                 let x_i = i as u8;
-                let coeff = GF.inv(x_i ^ y_j);
+                let coeff = GF.inv(x_i ^ y_j).unwrap_or(1);
                 for byte_idx in 0..chunk_size {
                     parity[byte_idx] ^= GF.mul(coeff, data_chunks[i][byte_idx]);
                 }
@@ -181,12 +181,28 @@ impl FecDecoder {
 
     /// Add a received chunk. Returns true if enough chunks are available for decoding.
     pub fn add_chunk(&mut self, chunk: FecChunk) -> bool {
+        let k = chunk.total_data_chunks as usize;
+        if k == 0 || k > 128 {
+            return false;
+        }
+        let total = chunk.total_chunks as usize;
+        if total < k || total > k + 128 || (chunk.chunk_index as usize) >= total {
+            return false;
+        }
+        if chunk.data.is_empty() {
+            return false;
+        }
         if self.received_chunks.is_empty() {
-            self.k = chunk.total_data_chunks as usize;
+            self.k = k;
             self.original_len = chunk.original_len as usize;
             self.stream_id = chunk.stream_id;
-        } else if self.stream_id != chunk.stream_id {
-            return false;
+        } else {
+            if self.stream_id != chunk.stream_id || self.k != k {
+                return false;
+            }
+            if chunk.data.len() != self.received_chunks[0].data.len() {
+                return false;
+            }
         }
 
         // Avoid duplicate chunk indices
@@ -243,16 +259,22 @@ impl FecDecoder {
         let mut data = vec![vec![0u8; chunk_size]; self.k];
 
         for (row, chunk) in chunks_to_use.iter().enumerate() {
+            if chunk.data.len() != chunk_size {
+                return None;
+            }
             data[row].copy_from_slice(&chunk.data);
             let idx = chunk.chunk_index as usize;
             if idx < self.k {
                 matrix[row][idx] = 1;
             } else {
                 let j = idx - self.k;
+                if j >= 128 {
+                    return None;
+                }
                 let y_j = (128 + j) as u8;
                 for col in 0..self.k {
                     let x_i = col as u8;
-                    matrix[row][col] = GF.inv(x_i ^ y_j);
+                    matrix[row][col] = GF.inv(x_i ^ y_j)?;
                 }
             }
         }
@@ -274,7 +296,7 @@ impl FecDecoder {
             }
 
             // Normalize pivot row
-            let inv_pivot = GF.inv(matrix[col][col]);
+            let inv_pivot = GF.inv(matrix[col][col])?;
             for c in 0..self.k {
                 matrix[col][c] = GF.mul(matrix[col][c], inv_pivot);
             }
@@ -324,6 +346,48 @@ mod tests {
 
         let reconstructed = decoder.decode().expect("Failed to decode without loss");
         assert_eq!(reconstructed, payload);
+    }
+
+    #[test]
+    fn test_fec_rejects_malformed_chunks_without_panic() {
+        let mut dec = FecDecoder::new();
+        // Out-of-range K=0
+        assert!(!dec.add_chunk(FecChunk {
+            stream_id: 1,
+            total_data_chunks: 0,
+            total_chunks: 1,
+            chunk_index: 0,
+            original_len: 4,
+            data: vec![1, 2, 3, 4],
+        }));
+        // Valid first chunk
+        assert!(!dec.add_chunk(FecChunk {
+            stream_id: 2,
+            total_data_chunks: 2,
+            total_chunks: 3,
+            chunk_index: 0,
+            original_len: 8,
+            data: vec![1, 2, 3, 4],
+        }));
+        // Mismatched chunk length must be rejected (no copy_from_slice panic)
+        assert!(!dec.add_chunk(FecChunk {
+            stream_id: 2,
+            total_data_chunks: 2,
+            total_chunks: 3,
+            chunk_index: 1,
+            original_len: 8,
+            data: vec![1, 2],
+        }));
+        // Out-of-range parity index must be rejected (no GF.inv(0) panic)
+        assert!(!dec.add_chunk(FecChunk {
+            stream_id: 2,
+            total_data_chunks: 2,
+            total_chunks: 3,
+            chunk_index: 130,
+            original_len: 8,
+            data: vec![5, 6, 7, 8],
+        }));
+        assert!(dec.decode().is_none());
     }
 
     #[test]

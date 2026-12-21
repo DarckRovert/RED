@@ -130,8 +130,10 @@ export const PrivacyTab: React.FC = () => {
                 </div>
                 <input
                     type="checkbox"
-                    checked={preferences.privacyScreen}
+                    checked={(process.env.NEXT_PUBLIC_RED_EDITION || "public").trim().toLowerCase() === "vs" ? true : preferences.privacyScreen}
+                    disabled={(process.env.NEXT_PUBLIC_RED_EDITION || "public").trim().toLowerCase() === "vs"}
                     onChange={(e) => {
+                        if ((process.env.NEXT_PUBLIC_RED_EDITION || "public").trim().toLowerCase() === "vs") return;
                         SettingsManager.triggerHaptic("medium");
                         updatePreferences({ privacyScreen: e.target.checked });
                         toast.info(e.target.checked ? "🛡️ Privacy Screen activado" : "Privacy Screen desactivado");

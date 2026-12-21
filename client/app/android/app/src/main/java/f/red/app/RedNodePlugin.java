@@ -842,10 +842,28 @@ public class RedNodePlugin extends Plugin {
         if (host == null || host.trim().isEmpty()) {
             throw new SecurityException("Host OTA vacío.");
         }
-        InetAddress addr = InetAddress.getByName(host);
-        if (addr.isLoopbackAddress() || addr.isAnyLocalAddress() || addr.isLinkLocalAddress()
-                || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {
-            throw new SecurityException("Host OTA no permitido (dirección privada/local).");
+        InetAddress[] addrs = InetAddress.getAllByName(host);
+        if (addrs == null || addrs.length == 0) {
+            throw new SecurityException("No se pudo resolver host OTA.");
+        }
+        for (InetAddress addr : addrs) {
+            if (addr.isLoopbackAddress() || addr.isAnyLocalAddress() || addr.isLinkLocalAddress()
+                    || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {
+                throw new SecurityException("Host OTA no permitido (dirección privada/local).");
+            }
+            byte[] raw = addr.getAddress();
+            if (raw.length == 4) {
+                int b0 = raw[0] & 0xFF;
+                int b1 = raw[1] & 0xFF;
+                if (b0 == 100 && b1 >= 64 && b1 <= 127) {
+                    throw new SecurityException("Host OTA no permitido (CGNAT 100.64.0.0/10).");
+                }
+            } else if (raw.length == 16) {
+                int b0 = raw[0] & 0xFF;
+                if ((b0 & 0xFE) == 0xFC) {
+                    throw new SecurityException("Host OTA no permitido (IPv6 ULA fc00::/7).");
+                }
+            }
         }
     }
 
@@ -1001,6 +1019,10 @@ public class RedNodePlugin extends Plugin {
      */
     @PluginMethod
     public void downloadApk(PluginCall call) {
+        if ("vs".equals(BuildConfig.FLAVOR)) {
+            call.reject("Descargas OTA públicas deshabilitadas en edición corporativa (usar Kit USB/LAN).");
+            return;
+        }
         String urlString = call.getString("url");
         if (urlString == null || urlString.isEmpty()) {
             call.reject("URL is required");
@@ -1241,7 +1263,8 @@ public class RedNodePlugin extends Plugin {
     @PluginMethod
     public void getCachedApkInfo(PluginCall call) {
         try {
-            File file = locateCachedApk("red_update.apk");
+            String safeName = sanitizeApkFileName(call.getString("fileName", "red_update.apk"));
+            File file = locateCachedApk(safeName);
             com.getcapacitor.JSObject ret = new com.getcapacitor.JSObject();
             if (file != null && file.exists() && file.length() > 1024 * 1024) { // mayor a 1MB
                 ret.put("exists", true);
@@ -1263,13 +1286,14 @@ public class RedNodePlugin extends Plugin {
     @PluginMethod
     public void deleteCachedApk(PluginCall call) {
         try {
+            String safeName = sanitizeApkFileName(call.getString("fileName", "red_update.apk"));
             boolean deleted = false;
             File ext = getContext().getExternalCacheDir();
             if (ext != null) {
-                File f = new File(ext, "red_update.apk");
+                File f = new File(ext, safeName);
                 if (f.exists()) deleted = f.delete() || deleted;
             }
-            File internal = new File(getContext().getCacheDir(), "red_update.apk");
+            File internal = new File(getContext().getCacheDir(), safeName);
             if (internal.exists()) deleted = internal.delete() || deleted;
 
             com.getcapacitor.JSObject ret = new com.getcapacitor.JSObject();

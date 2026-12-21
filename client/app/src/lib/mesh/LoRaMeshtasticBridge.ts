@@ -1,3 +1,4 @@
+import { RedNodePlugin } from '../capacitorPlugins';
 /**
  * LoRaMeshtasticBridge.ts — RED Universal LoRa / Meshtastic Hardware & Protocol Adapter
  * 
@@ -18,7 +19,7 @@ import { loraTdmaScheduler } from './LoRaTdmaSchedulerEngine';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { loraBridge } from '../hardware/LoraSerialBridgeEngine';
 
-const RedNode = registerPlugin<any>('RedNode');
+const RedNode = RedNodePlugin;
 
 export interface LoRaNodeInfo {
     nodeNum: number;

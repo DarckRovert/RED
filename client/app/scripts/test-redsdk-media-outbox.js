@@ -61,7 +61,10 @@ assert(containerSrc.includes('setLiveVisionHandler'), 'MiniAppContainerModal bin
 assert(containerSrc.includes('<LiveVisionSessionModal'), 'MiniAppContainerModal renders LiveVisionSessionModal');
 assert(containerSrc.includes('bridge.resetSession()'), 'MiniAppContainerModal resets active bridge session on reload');
 
-const forbidden = ['vegaysanchez', 'sgaf', 'vs-gravity', 'hermes'];
+const localCfgPath = path.join(__dirname, '..', '..', '..', '.release-integrity.local.json');
+const forbidden = fs.existsSync(localCfgPath)
+    ? (JSON.parse(fs.readFileSync(localCfgPath, 'utf8')).privatePatterns || []).map(p => String(p).toLowerCase())
+    : [];
 for (const [label, src] of [
     ['RedSDKTypes.ts', typesSrc],
     ['RedAppBundleEngine.ts', bundleSrc],

@@ -74,7 +74,7 @@ impl IdentityRegistry {
 
     /// Check if an identity is registered
     pub fn is_registered(&self, identity_hash: &IdentityHash) -> bool {
-        let identities = self.identities.read().unwrap();
+        let identities = self.identities.read().unwrap_or_else(|e| e.into_inner());
         matches!(
             identities.get(identity_hash),
             Some(RegistrationStatus::Registered(_))
@@ -83,7 +83,7 @@ impl IdentityRegistry {
 
     /// Get registration status
     pub fn get_status(&self, identity_hash: &IdentityHash) -> RegistrationStatus {
-        let identities = self.identities.read().unwrap();
+        let identities = self.identities.read().unwrap_or_else(|e| e.into_inner());
         identities
             .get(identity_hash)
             .cloned()
@@ -97,7 +97,7 @@ impl IdentityRegistry {
         identity_hash: IdentityHash,
         proof: RegistrationProof,
     ) -> IdentityResult<()> {
-        let mut identities = self.identities.write().unwrap();
+        let mut identities = self.identities.write().unwrap_or_else(|e| e.into_inner());
 
         if identities.contains_key(&identity_hash) {
             return Err(IdentityError::AlreadyExists);
@@ -109,13 +109,13 @@ impl IdentityRegistry {
 
     /// Mark an identity as pending registration
     pub fn mark_pending(&self, identity_hash: IdentityHash) {
-        let mut identities = self.identities.write().unwrap();
+        let mut identities = self.identities.write().unwrap_or_else(|e| e.into_inner());
         identities.insert(identity_hash, RegistrationStatus::Pending);
     }
 
     /// Revoke an identity
     pub fn revoke(&self, identity_hash: &IdentityHash) -> IdentityResult<()> {
-        let mut identities = self.identities.write().unwrap();
+        let mut identities = self.identities.write().unwrap_or_else(|e| e.into_inner());
 
         if !identities.contains_key(identity_hash) {
             return Err(IdentityError::NotFound(identity_hash.to_hex()));
@@ -127,24 +127,24 @@ impl IdentityRegistry {
 
     /// Update merkle root (from blockchain sync)
     pub fn update_merkle_root(&self, root: [u8; 32]) {
-        let mut merkle_root = self.merkle_root.write().unwrap();
+        let mut merkle_root = self.merkle_root.write().unwrap_or_else(|e| e.into_inner());
         *merkle_root = root;
     }
 
     /// Get current merkle root
     pub fn merkle_root(&self) -> [u8; 32] {
-        *self.merkle_root.read().unwrap()
+        *self.merkle_root.read().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Verify a registration proof
     pub fn verify_proof(&self, proof: &RegistrationProof) -> bool {
-        let root = self.merkle_root.read().unwrap();
+        let root = self.merkle_root.read().unwrap_or_else(|e| e.into_inner());
         proof.verify(&root)
     }
 
     /// Get all registered identity hashes
     pub fn list_registered(&self) -> Vec<IdentityHash> {
-        let identities = self.identities.read().unwrap();
+        let identities = self.identities.read().unwrap_or_else(|e| e.into_inner());
         identities
             .iter()
             .filter_map(|(hash, status)| {
@@ -159,7 +159,7 @@ impl IdentityRegistry {
 
     /// Get count of registered identities
     pub fn count(&self) -> usize {
-        let identities = self.identities.read().unwrap();
+        let identities = self.identities.read().unwrap_or_else(|e| e.into_inner());
         identities
             .values()
             .filter(|s| matches!(s, RegistrationStatus::Registered(_)))

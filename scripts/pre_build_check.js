@@ -314,12 +314,16 @@ if (!fs.existsSync(corporateIndexPath)) {
     const { execFileSync } = require('child_process');
     execFileSync(process.execPath, [path.join(CLIENT_APP, 'scripts', 'prepare_edition.js'), '--edition=public'], { stdio: 'inherit' });
 }
+const localCfgPath = path.join(ROOT_DIR, '.release-integrity.local.json');
+const privatePatterns = fs.existsSync(localCfgPath)
+    ? (JSON.parse(fs.readFileSync(localCfgPath, 'utf8')).privatePatterns || []).map(p => String(p).toLowerCase())
+    : [];
 const builtinDir = path.join(CLIENT_APP, 'src', 'lib', 'miniapp', 'builtin');
 if (fs.existsSync(builtinDir)) {
     for (const file of fs.readdirSync(builtinDir)) {
-        const content = fs.readFileSync(path.join(builtinDir, file), 'utf8');
-        if (content.includes('com.vegaysanchez')) {
-            console.error(`  ❌ [FUGA CORPORATIVA] ${file} dentro de builtin/ contiene namespace privado com.vegaysanchez.`);
+        const content = fs.readFileSync(path.join(builtinDir, file), 'utf8').toLowerCase();
+        if (privatePatterns.some(p => content.includes(p)) || /\bcom\.[a-z0-9_]+\.vs\b/i.test(content)) {
+            console.error(`  ❌ [FUGA CORPORATIVA] ${file} dentro de builtin/ contiene namespace o marca privada.`);
             hasError = true;
         }
     }

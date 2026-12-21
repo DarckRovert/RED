@@ -1,3 +1,4 @@
+import { RedNodePlugin } from '../capacitorPlugins';
 /**
  * CursorOnTargetEngine.ts — RED Tactical Cursor-on-Target (CoT) Protocol Suite (v2.0)
  * 
@@ -9,7 +10,7 @@
 import { TacticalAffiliation, TacticalRole } from './MilStd2525Engine';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
-const RedNode = registerPlugin<any>('RedNode');
+const RedNode = RedNodePlugin;
 
 export interface CotPoint {
     lat: number;

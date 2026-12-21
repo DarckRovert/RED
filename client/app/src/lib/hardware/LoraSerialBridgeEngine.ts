@@ -1,3 +1,4 @@
+import { RedNodePlugin } from '../capacitorPlugins';
 /**
  * LoraSerialBridgeEngine.ts — RED Sovereign Mesh OS (v64.0.0)
  *
@@ -12,7 +13,7 @@
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
-const RedNode = registerPlugin<any>('RedNode');
+const RedNode = RedNodePlugin;
 
 export interface LoraConfig {
     frequencyMhz: number;       // 915.0, 868.0, 433.0

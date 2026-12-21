@@ -1,3 +1,4 @@
+import { RedNodePlugin } from '../capacitorPlugins';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 
 export interface LocalModelMetaData {
@@ -1312,7 +1313,7 @@ class ModelManagerClass {
         try {
             const { Capacitor, registerPlugin } = await import('@capacitor/core');
             if (Capacitor.isNativePlatform()) {
-                const RedNode = registerPlugin<any>('RedNode');
+                const RedNode = RedNodePlugin;
                 if (typeof RedNode?.getDeviceMemoryInfo === 'function') {
                     const info = await RedNode.getDeviceMemoryInfo();
                     const extFiles = Array.isArray(info?.externalGgufFiles)

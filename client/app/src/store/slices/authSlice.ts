@@ -1,3 +1,4 @@
+import { RedNodePlugin } from '../../lib/capacitorPlugins';
 import { StateCreator } from 'zustand';
 import { RedStore } from '../types';
 import { IdentityResponse, StatusResponse, ConversationItem } from '../../api/types';
@@ -469,7 +470,7 @@ export const createAuthSlice: StateCreator<RedStore, [], [], Partial<RedStore>> 
                     } catch {}
                 }
 
-                const RedNode = registerPlugin<any>('RedNode');
+                const RedNode = RedNodePlugin;
                 await RedNode.start({ password, decoyMode: isDecoy });
                 console.log("[RED] Requested Rust Node boot via JNI (Decoy:", isDecoy, ")");
                 await new Promise(r => setTimeout(r, 1000));
@@ -1076,7 +1077,9 @@ export const createAuthSlice: StateCreator<RedStore, [], [], Partial<RedStore>> 
                         return;
                     }
                     try {
-                        const es = new EventSource(`${RedAPI.getBaseURL()}/network/outbound`);
+                        const sseTok = typeof localStorage !== 'undefined' ? (localStorage.getItem('red_api_key') || localStorage.getItem('red_session_token') || '') : '';
+                        const outUrl = sseTok ? `${RedAPI.getBaseURL()}/network/outbound?token=${encodeURIComponent(sseTok)}` : `${RedAPI.getBaseURL()}/network/outbound`;
+                        const es = new EventSource(outUrl);
                         _outboundSSE = es;
                         es.onopen = () => {
                             outboundRetryDelay = 3000;

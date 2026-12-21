@@ -53,6 +53,13 @@ public class RedNodeService extends Service {
     private static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
 
     private static volatile RedNodeService activeInstance = null;
+    private static volatile String activeDataDir = null;
+
+    public static String getActiveDataDir(android.content.Context context) {
+        String d = activeDataDir;
+        if (d != null && !d.isEmpty()) return d;
+        return context.getFilesDir().getAbsolutePath() + "/red_node";
+    }
 
     public static void restartBleIfPermitted() {
         if (activeInstance != null) {
@@ -157,58 +164,55 @@ public class RedNodeService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null) {
-            String dataDir = intent.getStringExtra("dataDir");
-            String password = intent.getStringExtra("password");
+        // Always call startForeground() even when Android restarts the service via START_STICKY (intent == null)
+        String dataDir = (intent != null) ? intent.getStringExtra("dataDir") : null;
+        String password = (intent != null) ? intent.getStringExtra("password") : null;
+        if (dataDir == null || dataDir.isEmpty()) dataDir = getFilesDir().getAbsolutePath() + "/red_node";
+        activeDataDir = dataDir;
 
-            // Avoid nulls if started by system
-            if (dataDir == null) dataDir = getFilesDir().getAbsolutePath() + "/red_node";
+        Notification notification = buildForegroundNotification(null, -1, false);
+        boolean bootRestored = intent != null && intent.getBooleanExtra("bootRestored", false);
 
-            // Build tactical interactive notification
-            Notification notification = buildForegroundNotification(null, -1, false);
-            boolean bootRestored = intent.getBooleanExtra("bootRestored", false);
-
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    int fgsType = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
-                    boolean hasNearby =
-                        checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-                        || checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
-                        || checkSelfPermission(android.Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED;
-                    if (hasNearby) {
-                        fgsType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
-                    }
-                    // Android 15 (API 35+) forbids starting DATA_SYNC FGS directly from BOOT_COMPLETED
-                    if (!(bootRestored && Build.VERSION.SDK_INT >= 35)) {
-                        fgsType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
-                    }
-                    try {
-                        startForeground(FOREGROUND_NOTIFICATION_ID, notification, fgsType);
-                    } catch (SecurityException se) {
-                        Log.w(TAG, "FGS typed start failed (" + se.getMessage() + "), retrying SPECIAL_USE only");
-                        startForeground(FOREGROUND_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-                    }
-                } else {
-                    startForeground(FOREGROUND_NOTIFICATION_ID, notification);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                int fgsType = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
+                boolean hasNearby =
+                    checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                    || checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+                    || checkSelfPermission(android.Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED;
+                if (hasNearby) {
+                    fgsType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
                 }
-            } catch (Exception e) {
-                Log.e(TAG, "Error starting foreground service: " + e.getMessage());
-                stopSelf();
-                return START_NOT_STICKY;
+                // Android 15 (API 35+) forbids starting DATA_SYNC FGS directly from BOOT_COMPLETED
+                if (!(bootRestored && Build.VERSION.SDK_INT >= 35)) {
+                    fgsType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+                }
+                try {
+                    startForeground(FOREGROUND_NOTIFICATION_ID, notification, fgsType);
+                } catch (SecurityException se) {
+                    Log.w(TAG, "FGS typed start failed (" + se.getMessage() + "), retrying SPECIAL_USE only");
+                    startForeground(FOREGROUND_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                }
+            } else {
+                startForeground(FOREGROUND_NOTIFICATION_ID, notification);
             }
+        } catch (Exception e) {
+            Log.e(TAG, "Error starting foreground service: " + e.getMessage());
+            stopSelf();
+            return START_NOT_STICKY;
+        }
 
+        if (intent != null) {
             if (password == null || password.isEmpty() || password.equals("default_mobile_password")) {
-                Log.w(TAG, "Service restarted by OS without password. Waiting for UI plugin call to boot Rust.");
+                Log.w(TAG, "Service started without password. Waiting for UI plugin call to boot Rust.");
             } else if (!RedNodePlugin.isNativeLoaded) {
-                // Motor nativo no cargó — registrar error y continuar en modo degradado
-                // La app sigue funcionando (UI visible) pero sin capacidades P2P reales.
                 Log.e(TAG, "🔴 DEGRADED MODE: libred_mobile.so not loaded. App will run without P2P engine.");
                 showEngineErrorNotification();
-            } else {
+            } else if (!isNodeRunning) {
                 final String finalDataDir = dataDir;
                 final String finalPassword = password;
 
-                // Start the Rust Node in a background thread
+                // Start the Rust Node in a background thread (guarded against duplicate starts)
                 new Thread(() -> {
                     try {
                         Thread.sleep(100);
@@ -218,7 +222,6 @@ public class RedNodeService extends Service {
                         Log.i(TAG, "Rust Node JNI call returned successfully. Setting isNodeRunning=true and starting SSE Consumer...");
                         startSseNotificationConsumer();
                     } catch (UnsatisfiedLinkError e) {
-                        // No crashear — la librería puede haberse cargado pero un símbolo falta
                         Log.e(TAG, "🔴 UnsatisfiedLinkError calling startNode — degraded mode: " + e.getMessage());
                         showEngineErrorNotification();
                     } catch (Exception e) {
@@ -228,15 +231,18 @@ public class RedNodeService extends Service {
                 }).start();
             }
 
-            // Start GATT Server to receive incoming BLE P2P connections
             startGattServer();
-
-            // Start BLE Advertising so nearby RED devices can discover this node
             startBleAdvertising();
         }
 
         // START_STICKY ensures the OS tries to restart the background service if it kills it for memory
         return START_STICKY;
+    }
+
+    @Override
+    public void onTimeout(int startId, int fgsType) {
+        Log.w(TAG, "Android 15+ FGS timeout reached (fgsType=" + fgsType + "), stopping foreground cleanly.");
+        stopSelf(startId);
     }
 
     /**
@@ -253,6 +259,25 @@ public class RedNodeService extends Service {
      * When a "new_message" event arrives and the app is in the background, it fires
      * a heads-up NotificationCompat with BigTextStyle + RemoteInput inline reply.
      */
+    private String readActiveSessionToken() {
+        try {
+            java.io.File tokenFile = new java.io.File(getActiveDataDir(this), "session.token");
+            if (tokenFile.exists() && tokenFile.isFile()) {
+                try (java.io.FileInputStream fis = new java.io.FileInputStream(tokenFile);
+                     java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream()) {
+                    byte[] buf = new byte[256];
+                    int n;
+                    while ((n = fis.read(buf)) != -1) {
+                        baos.write(buf, 0, n);
+                    }
+                    String tok = new String(baos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8).trim();
+                    if (!tok.isEmpty()) return tok;
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
     private void startSseNotificationConsumer() {
         if (sseShouldRun.getAndSet(true)) return; // Already running
         sseThread = new Thread(() -> {
@@ -266,6 +291,10 @@ public class RedNodeService extends Service {
                     conn.setRequestMethod("GET");
                     conn.setRequestProperty("Accept", "text/event-stream");
                     conn.setRequestProperty("Cache-Control", "no-cache");
+                    String sessionTok = readActiveSessionToken();
+                    if (sessionTok != null && !sessionTok.isEmpty()) {
+                        conn.setRequestProperty("X-Red-Session-Token", sessionTok);
+                    }
                     conn.setConnectTimeout(4000);
                     conn.setReadTimeout(0); // infinite — SSE is a persistent stream
                     conn.setDoInput(true);

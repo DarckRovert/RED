@@ -156,11 +156,11 @@ impl AICopilotEngine {
 
         // --- Guarda de Memoria OOM: Previene que Android LMK mate el proceso ---
         if let Ok(meta) = std::fs::metadata(path) {
-            const MAX_SAFE_MOBILE_MODEL_BYTES: u64 = 2_200_000_000; // ~2.2 GB límite de seguridad móvil
+            const MAX_SAFE_MOBILE_MODEL_BYTES: u64 = 2_450_000_000; // Alineado con Phi-3-Mini Q4 (2.39 GB) validado por ModelManager.canLoadModelInRam()
             if meta.len() > MAX_SAFE_MOBILE_MODEL_BYTES {
                 return CopilotResponse {
                     answer: format!(
-                        "⚠️ [Protección de Memoria OOM]: El modelo GGUF ({:.2} GB) supera el umbral seguro en terminales móviles (2.2 GB). Utiliza un modelo cuantizado ligero (ej. Qwen2.5-0.5B-Q4_K_M o SmolLM-135M) para garantizar estabilidad total sin consumir la RAM del sistema operativo.",
+                        "⚠️ [Protección de Memoria OOM]: El modelo GGUF ({:.2} GB) supera el umbral seguro en terminales móviles (2.45 GB). Utiliza un modelo cuantizado ligero (ej. Qwen2.5-0.5B-Q4_K_M o SmolLM-135M) para garantizar estabilidad total sin consumir la RAM del sistema operativo.",
                         meta.len() as f64 / (1024.0 * 1024.0 * 1024.0)
                     ),
                     topic_category: "Protección OOM".to_string(),

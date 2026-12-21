@@ -1,3 +1,4 @@
+import { RedNodePlugin } from '../capacitorPlugins';
 import { BleClient, numberToUUID, ScanResult } from '@capacitor-community/bluetooth-le';
 import { dynamicBearerGovernor } from './DynamicBearerGovernor';
 import { KineticDutyGovernor, DutyCycleProfile } from '../sensors/KineticDutyGovernor';
@@ -203,7 +204,7 @@ class BluetoothTransport {
         if (this.isInitialized) return;
         try {
             const { registerPlugin } = await import('@capacitor/core');
-            const RedNode = registerPlugin<any>('RedNode');
+            const RedNode = RedNodePlugin;
             
             RedNode.addListener('bleMessageReceived', (data: any) => {
                 if (data && data.data) {
@@ -542,7 +543,7 @@ class BluetoothTransport {
         if (typeof window !== 'undefined') {
             try {
                 const { registerPlugin } = await import('@capacitor/core');
-                const RedNode = registerPlugin<any>('RedNode');
+                const RedNode = RedNodePlugin;
                 if (RedNode?.getBleServerClients && RedNode?.sendBleServerMessage) {
                     const serverRes = await RedNode.getBleServerClients().catch(() => null);
                     const serverClients: string[] = serverRes?.clients || [];

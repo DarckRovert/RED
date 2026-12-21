@@ -1,3 +1,4 @@
+import { RedNodePlugin } from '../capacitorPlugins';
 /**
  * OpticalMorseLiFiEngine.ts — RED Air-Gapped Optical Li-Fi & Morse Code Transceiver
  * 
@@ -185,7 +186,7 @@ export class OpticalMorseLiFiEngine {
         // Flashlight de Hardware
         if (options.useTorch && Capacitor.isNativePlatform()) {
             try {
-                const RedNode = registerPlugin<any>('RedNode');
+                const RedNode = RedNodePlugin;
                 await RedNode.setTorch({ enabled });
             } catch {}
         }

@@ -1,4 +1,5 @@
 "use client";
+import { RedNodePlugin } from '../lib/capacitorPlugins';
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { registerPlugin, Capacitor } from "@capacitor/core";
@@ -186,7 +187,7 @@ export function SurvivalBeaconModal() {
                 beaconStreamRef.current = null;
             }
             try {
-                const RedNode = registerPlugin<any>("RedNode");
+                const RedNode = RedNodePlugin;
                 RedNode.toggleMorseSosTorch({ active: false }).catch(() => {});
             } catch {}
             SoundMeshEngine.stopListening();
@@ -197,7 +198,7 @@ export function SurvivalBeaconModal() {
     const toggleFlash = async () => {
         if (flashActive) {
             try {
-                const RedNode = registerPlugin<any>("RedNode");
+                const RedNode = RedNodePlugin;
                 await RedNode.toggleMorseSosTorch({ active: false });
             } catch {}
             if (flashIntervalRef.current) {
@@ -215,7 +216,7 @@ export function SurvivalBeaconModal() {
             TacticalAudioEngine.playWarning();
             if (Capacitor.isNativePlatform()) {
                 try {
-                    const RedNode = registerPlugin<any>("RedNode");
+                    const RedNode = RedNodePlugin;
                     const res = await RedNode.toggleMorseSosTorch({ active: true });
                     if (res?.active || res?.success) {
                         setFlashActive(true);

@@ -542,9 +542,10 @@ impl Libp2pTransport {
                                         TransportMessage::Onion(packet) => {
                                             // Real Phase 4: Send onion packet to first hop
                                             if let Ok(_p) = libp2p::PeerId::from_bytes(&peer.as_bytes()[..]) {
-                                                let data = bincode::serialize(&packet).unwrap();
-                                                let routing_topic = gossipsub::IdentTopic::new("red-routing");
-                                                let _ = swarm.behaviour_mut().gossipsub.publish(routing_topic, data);
+                                                if let Ok(data) = bincode::serialize(&packet) {
+                                                    let routing_topic = gossipsub::IdentTopic::new("red-routing");
+                                                    let _ = swarm.behaviour_mut().gossipsub.publish(routing_topic, data);
+                                                }
                                             }
                                         }
                                         TransportMessage::IdentityBroadcast { hash, pk } => {
@@ -623,9 +624,10 @@ impl Transport for Libp2pTransport {
         // This ensures other devices on the WiFi see a routable address in mDNS packets.
         if addr.ip().is_unspecified() {
             if let Ok(local_ip) = get_local_ip() {
-                let external_ma: Multiaddr = format!("/ip4/{}/tcp/{}", local_ip, addr.port())
+                let proto = if local_ip.is_ipv6() { "ip6" } else { "ip4" };
+                let external_ma: Multiaddr = format!("/{}/{}/tcp/{}", proto, local_ip, addr.port())
                     .parse()
-                    .unwrap();
+                    .map_err(|e: libp2p::multiaddr::Error| NetworkError::TransportError(e.to_string()))?;
                 let _ = self
                     .cmd_tx
                     .send(TransportCommand::Listen(external_ma))
@@ -643,9 +645,10 @@ impl Transport for Libp2pTransport {
     }
 
     async fn connect(&self, addr: SocketAddr) -> NetworkResult<PeerId> {
-        let multiaddr: Multiaddr = format!("/ip4/{}/tcp/{}", addr.ip(), addr.port())
+        let proto = if addr.ip().is_ipv6() { "ip6" } else { "ip4" };
+        let multiaddr: Multiaddr = format!("/{}/{}/tcp/{}", proto, addr.ip(), addr.port())
             .parse()
-            .unwrap();
+            .map_err(|e: libp2p::multiaddr::Error| NetworkError::TransportError(e.to_string()))?;
         let _ = self.cmd_tx.send(TransportCommand::Connect(multiaddr)).await;
         // Mocking PeerId for now as connect returns immediately in this async model
         Ok(PeerId::from_bytes([0u8; 32]))

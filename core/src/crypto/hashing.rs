@@ -15,6 +15,14 @@ pub fn blake3_hash(data: &[u8]) -> [u8; 32] {
     hash(data)
 }
 
+/// Hash data using SHA-256 (used for cross-ecosystem Ed25519 DID verification)
+pub fn sha256_hash(data: &[u8]) -> [u8; 32] {
+    use sha2::Digest;
+    let mut hasher = Sha256::new();
+    hasher.update(data);
+    hasher.finalize().into()
+}
+
 /// Hash multiple pieces of data
 pub fn hash_many(parts: &[&[u8]]) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();

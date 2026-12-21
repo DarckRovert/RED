@@ -260,6 +260,19 @@ function checkSSotVersionParity(version) {
             regex: /versionName\s+"([^"]+)"/,
         },
         {
+            label: 'client/app/android/app/build.gradle (versionCode)',
+            path: path.join(CLIENT_APP, 'android', 'app', 'build.gradle'),
+            regex: /versionCode\s+(\d+)/,
+            compareWith: (found) => {
+                const [maj, min, pat] = version.split('.').map(Number);
+                return Number(found) === (maj * 10000 + min * 100 + pat);
+            },
+            display: (found) => {
+                const [maj, min, pat] = version.split('.').map(Number);
+                return `${found} (esperado ${maj * 10000 + min * 100 + pat})`;
+            },
+        },
+        {
             label: 'sw.js (root, cache name)',
             path: path.join(ROOT, 'sw.js'),
             regex: /red-vault-cache-v(\d+)/,

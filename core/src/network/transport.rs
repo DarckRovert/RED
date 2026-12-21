@@ -116,7 +116,7 @@ impl Transport for PlaceholderTransport {
     }
 
     async fn disconnect(&self, peer_id: &PeerId) -> NetworkResult<()> {
-        self.connected.lock().unwrap().retain(|p| p != peer_id);
+        self.connected.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| p != peer_id);
         Ok(())
     }
 
@@ -136,7 +136,7 @@ impl Transport for PlaceholderTransport {
     }
 
     fn connected_peers(&self) -> Vec<PeerId> {
-        self.connected.lock().unwrap().clone()
+        self.connected.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     fn known_peers(&self) -> Vec<crate::network::PeerInfo> {
@@ -144,7 +144,7 @@ impl Transport for PlaceholderTransport {
     }
 
     fn is_connected(&self, peer_id: &PeerId) -> bool {
-        self.connected.lock().unwrap().contains(peer_id)
+        self.connected.lock().unwrap_or_else(|e| e.into_inner()).contains(peer_id)
     }
 
     async fn resolve(&self, _id: &crate::identity::IdentityHash) -> NetworkResult<PeerId> {

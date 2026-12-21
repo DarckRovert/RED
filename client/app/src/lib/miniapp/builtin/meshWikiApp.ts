@@ -153,11 +153,17 @@ function renderArticles(list) {
     list.forEach(art => {
         const el = document.createElement('article');
         el.className = 'article-card';
-        el.innerHTML = \`
-            <span class="article-tag">\${art.tag}</span>
-            <h2>\${art.title}</h2>
-            <div class="article-content">\${art.content}</div>
-        \`;
+        const tagEl = document.createElement('span');
+        tagEl.className = 'article-tag';
+        tagEl.textContent = String(art.tag || '');
+        const titleEl = document.createElement('h2');
+        titleEl.textContent = String(art.title || '');
+        const bodyEl = document.createElement('div');
+        bodyEl.className = 'article-content';
+        bodyEl.textContent = String(art.content || '');
+        el.appendChild(tagEl);
+        el.appendChild(titleEl);
+        el.appendChild(bodyEl);
         container.appendChild(el);
     });
 }

@@ -238,9 +238,11 @@ export const SystemHealthModal: React.FC<SystemHealthModalProps> = ({ onClose })
         setTests([...currentTests]);
         const startSse = performance.now();
         try {
-            const sseUrl = typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.protocol === "capacitor:")
+            const baseSseUrl = typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.protocol === "capacitor:")
                 ? "http://127.0.0.1:7333/api/events"
                 : "/api/events";
+            const sseTok = typeof localStorage !== "undefined" ? (localStorage.getItem("red_api_key") || localStorage.getItem("red_session_token") || "") : "";
+            const sseUrl = sseTok ? `${baseSseUrl}?token=${encodeURIComponent(sseTok)}` : baseSseUrl;
 
             await new Promise<void>((resolve) => {
                 const es = new EventSource(sseUrl);

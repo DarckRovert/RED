@@ -18,26 +18,26 @@ public class RedDisguisePlugin extends Plugin {
 
         PackageManager pm = getContext().getPackageManager();
         
-        ComponentName mainActivity = new ComponentName(getContext(), "f.red.app.MainActivity");
+        ComponentName defaultAlias = new ComponentName(getContext(), "f.red.app.DefaultLauncherAlias");
         ComponentName aliasActivity = new ComponentName(getContext(), "f.red.app.CalculatorAlias");
 
         try {
             if (enabled) {
-                // Enable Calculator, Disable RED
+                // Enable Calculator alias FIRST, then disable default launcher alias (never disable MainActivity!)
                 pm.setComponentEnabledSetting(
                     aliasActivity,
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                     PackageManager.DONT_KILL_APP
                 );
                 pm.setComponentEnabledSetting(
-                    mainActivity,
+                    defaultAlias,
                     PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                     PackageManager.DONT_KILL_APP
                 );
             } else {
-                // Enable RED, Disable Calculator
+                // Enable default launcher alias FIRST, then disable Calculator alias
                 pm.setComponentEnabledSetting(
-                    mainActivity,
+                    defaultAlias,
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                     PackageManager.DONT_KILL_APP
                 );

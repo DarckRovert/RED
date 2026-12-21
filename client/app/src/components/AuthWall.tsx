@@ -341,7 +341,15 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
         return unregister;
     }, [showRestoreModal, showCompanionQR, showOnboardingBioPrompt, desktopAirGapOpen, mode, step, webOnboardingTab]);
 
+    const initializedRef = useRef(false);
+    const bioUnlockRef = useRef(handleBiometricUnlock);
     useEffect(() => {
+        bioUnlockRef.current = handleBiometricUnlock;
+    }, [handleBiometricUnlock]);
+
+    useEffect(() => {
+        if (initializedRef.current) return;
+        initializedRef.current = true;
         let isMounted = true;
 
         const init = async () => {
@@ -352,7 +360,6 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
 
                 // 1. Query master PIN existence
                 const hasMaster = await hasSecurePin("master_pin");
-                const masterPin = hasMaster ? await getSecurePin("master_pin") : null;
 
                 if (!isMounted) return;
 
@@ -375,7 +382,7 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
                 if (hasMaster && bioStatus.isAvailable && status.isEnabled && status.autoPrompt && localStorage.getItem("red_disguise_mode") !== "true") {
                     setTimeout(() => {
                         if (isMounted && !isAuthenticated) {
-                            handleBiometricUnlock();
+                            bioUnlockRef.current();
                         }
                     }, 500);
                 }
@@ -393,7 +400,7 @@ export default function AuthWall({ children }: { children: React.ReactNode }) {
         return () => {
             isMounted = false;
         };
-    }, [handleBiometricUnlock, isAuthenticated]);
+    }, []);
 
     // Digit press handler for the tactical keypad
     const handleDigitPress = (digit: string) => {

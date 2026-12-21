@@ -1,3 +1,4 @@
+import { RedNodePlugin } from '../capacitorPlugins';
 /**
  * MbtilesReaderEngine.ts — RED Sovereign Tactical Map Engine (v106.0.0)
  *
@@ -9,7 +10,7 @@
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
-const RedNode = registerPlugin<any>('RedNode');
+const RedNode = RedNodePlugin;
 
 export interface MbtilesPackage {
     path: string;

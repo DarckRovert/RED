@@ -1,3 +1,4 @@
+import { RedNodePlugin } from './capacitorPlugins';
 /**
  * RED 2.0 — Autonomous In-App OTA Update Engine
  * Performs SemVer comparison against GitHub Releases / Sovereign CDN,
@@ -8,7 +9,7 @@ import { registerPlugin, Capacitor } from '@capacitor/core';
 import { RED_VERSION, RED_APK_NAME, RED_APK_SHA256 } from './version';
 import { ALLOW_PUBLIC_OTA } from './miniapp/editionCatalog';
 
-const RedNode = registerPlugin<any>('RedNode');
+const RedNode = RedNodePlugin;
 
 export interface UpdateInfo {
     hasUpdate: boolean;

@@ -2886,7 +2886,7 @@ async fn validate_auth_async(
 
     if let Some(expected_key) = expected_key {
         let headers = request.headers();
-        let actual_key = headers
+        let header_key = headers
             .get("X-API-Key")
             .or_else(|| headers.get("X-Red-Session-Token"))
             .and_then(|h| h.to_str().ok())
@@ -2897,7 +2897,25 @@ async fn validate_auth_async(
                     .and_then(|v| v.strip_prefix("Bearer "))
             });
 
-        if let Some(key) = actual_key {
+        // Allow ?token=<hex> query param ONLY for browser EventSource SSE endpoints
+        let query_token = if header_key.is_none()
+            && (path == "/api/events" || path == "/api/network/outbound")
+        {
+            request.uri().query().and_then(|q| {
+                q.split('&').find_map(|pair| {
+                    let (k, v) = pair.split_once('=')?;
+                    if k == "token" && !v.is_empty() {
+                        Some(v)
+                    } else {
+                        None
+                    }
+                })
+            })
+        } else {
+            None
+        };
+
+        if let Some(key) = header_key.or(query_token) {
             let key_clean = key.trim();
             if subtle::ConstantTimeEq::ct_eq(key_clean.as_bytes(), expected_key.as_bytes())
                 .unwrap_u8()
@@ -6617,8 +6635,8 @@ async fn handle_redeem_p2p_voucher(
     }
 
     let voucher_id = parts[1].to_string();
-    let amount: f64 = match parts[2].parse() {
-        Ok(a) if a > 0.0 => a,
+    let amount: f64 = match parts[2].parse::<f64>() {
+        Ok(a) if a.is_finite() && a > 0.0 => a,
         _ => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -6628,6 +6646,13 @@ async fn handle_redeem_p2p_voucher(
         }
     };
     let signature = parts[3].to_string();
+    if signature.len() < 128 || hex::decode(&signature).map(|b| b.len() != 64).unwrap_or(true) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "Firma criptográfica Ed25519 inválida en voucher"})),
+        )
+            .into_response();
+    }
 
     let node = state.node.lock().await;
     let storage = node.get_storage();

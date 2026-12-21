@@ -112,24 +112,32 @@ export const WebCompanionLinkModal: React.FC<WebCompanionLinkModalProps> = ({ on
         };
         document.addEventListener("visibilitychange", handleVisibilityChange);
 
-        let appStateSub: any = null;
+        let cancelled = false;
+        let resolvedSub: { remove?: () => void } | null = null;
         import("@capacitor/core").then(({ Capacitor }) => {
             if (Capacitor.isNativePlatform()) {
                 import("@capacitor/app").then(({ App }) => {
-                    appStateSub = App.addListener("appStateChange", ({ isActive }) => {
+                    App.addListener("appStateChange", ({ isActive }) => {
                         if (!isActive && mode === "send_scan") {
                             stopCamera();
                             setMode("manual");
                         }
-                    });
+                    }).then((handle) => {
+                        if (cancelled) {
+                            handle.remove?.();
+                        } else {
+                            resolvedSub = handle;
+                        }
+                    }).catch(() => {});
                 }).catch(() => {});
             }
         }).catch(() => {});
 
         return () => {
+            cancelled = true;
             document.removeEventListener("visibilitychange", handleVisibilityChange);
-            if (appStateSub && appStateSub.remove) {
-                appStateSub.remove();
+            if (resolvedSub && resolvedSub.remove) {
+                resolvedSub.remove();
             }
         };
     }, [mode, stopCamera]);
@@ -261,7 +269,6 @@ export const WebCompanionLinkModal: React.FC<WebCompanionLinkModalProps> = ({ on
                 }
                 document.body.classList.add("scanner-active");
                 isScanningRef.current = true;
-                setMode("send_scan");
 
                 const result = await BarcodeScanner.startScan();
                 if (!shouldScanRef.current) {

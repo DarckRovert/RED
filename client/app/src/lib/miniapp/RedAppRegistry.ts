@@ -81,12 +81,12 @@ export class RedAppRegistry {
                     isBuiltin: true,
                 });
             } else {
-                // Update bundle content while preserving user-revoked permissions (never silently re-grant)
-                const allowedSet = new Set(bundle.manifest.permissions);
-                const preservedPerms = (existing.grantedPermissions || []).filter(p => allowedSet.has(p));
+                // Update bundle content while granting newly added manifest permissions unless explicitly revoked
+                const revoked = new Set<string>((existing as any).revokedPermissions || []);
+                const mergedPerms = bundle.manifest.permissions.filter(p => !revoked.has(p));
                 existing.manifest = bundle.manifest;
                 existing.bundle = bundle;
-                existing.grantedPermissions = preservedPerms;
+                existing.grantedPermissions = mergedPerms;
                 existing.isBuiltin = true;
             }
         });

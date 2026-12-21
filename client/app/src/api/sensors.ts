@@ -1,3 +1,4 @@
+import { RedNodePlugin } from '../lib/capacitorPlugins';
 // RED Hardware, Sensors, Weather, Battery & RF Spectrum API
 
 import { WeatherReport, ProximityNode, EphemeralConfig, EcoMeshStatus, ProximityFilterConfig, ProximityDigest, RustLogEntry, BlackoutStatusResponse, RfMetricsResponse, NativeBarometerResult } from './types';
@@ -445,7 +446,7 @@ export async function getNativeBarometerReading(): Promise<NativeBarometerResult
         if (typeof window !== 'undefined') {
             const { Capacitor, registerPlugin } = await import('@capacitor/core');
             if (Capacitor.isNativePlatform()) {
-                const plugin = registerPlugin<any>('RedNode');
+                const plugin = RedNodePlugin;
                 const reading = await plugin.getBarometerSensor();
                 if (reading && reading.available) {
                     return {
@@ -475,7 +476,7 @@ export async function getNativeThermometerReading(): Promise<any> {
         if (typeof window !== 'undefined') {
             const { Capacitor, registerPlugin } = await import('@capacitor/core');
             if (Capacitor.isNativePlatform()) {
-                const plugin = registerPlugin<any>('RedNode');
+                const plugin = RedNodePlugin;
                 const reading = await plugin.getThermometerSensor();
                 if (reading && reading.available) {
                     return {
@@ -502,7 +503,7 @@ export async function getNativeHygrometerReading(): Promise<any> {
         if (typeof window !== 'undefined') {
             const { Capacitor, registerPlugin } = await import('@capacitor/core');
             if (Capacitor.isNativePlatform()) {
-                const plugin = registerPlugin<any>('RedNode');
+                const plugin = RedNodePlugin;
                 const reading = await plugin.getHygrometerSensor();
                 if (reading && reading.available) {
                     return {
@@ -529,7 +530,7 @@ export async function getNativeCompassReading(): Promise<any> {
         if (typeof window !== 'undefined') {
             const { Capacitor, registerPlugin } = await import('@capacitor/core');
             if (Capacitor.isNativePlatform()) {
-                const plugin = registerPlugin<any>('RedNode');
+                const plugin = RedNodePlugin;
                 const reading = await plugin.getCompassSensor();
                 if (reading && reading.available) {
                     return {
@@ -565,7 +566,7 @@ export async function getNativeMagnetometerReading(): Promise<NativeMagnetometer
         if (typeof window !== 'undefined') {
             const { Capacitor, registerPlugin } = await import('@capacitor/core');
             if (Capacitor.isNativePlatform()) {
-                const plugin = registerPlugin<any>('RedNode');
+                const plugin = RedNodePlugin;
                 const reading = await plugin.getMagnetometerSensor();
                 if (reading && reading.available) {
                     return {

@@ -5564,8 +5564,8 @@ async fn handle_redeem_p2p_voucher(
     }
 
     let voucher_id = parts[1].to_string();
-    let amount: f64 = match parts[2].parse() {
-        Ok(a) if a > 0.0 => a,
+    let amount: f64 = match parts[2].parse::<f64>() {
+        Ok(a) if a.is_finite() && a > 0.0 => a,
         _ => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -5575,6 +5575,13 @@ async fn handle_redeem_p2p_voucher(
         }
     };
     let signature = parts[3].to_string();
+    if signature.len() < 128 || hex::decode(&signature).map(|b| b.len() != 64).unwrap_or(true) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "Firma criptográfica Ed25519 inválida en voucher"})),
+        )
+            .into_response();
+    }
 
     let node = state.node.lock().await;
     let storage = node.get_storage();

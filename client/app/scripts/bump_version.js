@@ -24,7 +24,7 @@ function readCanonicalVersion() {
 
 function computeVersionCode(ver) {
     const [maj, min, pat] = ver.split('.').map(Number);
-    return maj * 1000 + min * 100 + pat;
+    return maj * 10000 + min * 100 + pat;
 }
 
 function syncVersion(ver, write) {

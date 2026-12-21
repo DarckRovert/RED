@@ -94,7 +94,7 @@ if (-not (Test-Path "$FRONTEND_PATH\node_modules")) {
     Write-Host "Dependencies present in node_modules, proceeding with build..." -ForegroundColor Gray
 }
 Write-Host "Building web distribution (Next.js)..." -ForegroundColor Gray
-npm run build
+npm run build:mobile
 
 # --- Step 2: Capacitor Sync ---
 
@@ -182,7 +182,7 @@ if ($Release) {
         Write-Host "Running Gradle debug build..." -ForegroundColor Gray
         cmd.exe /c "gradlew.bat assembleDebug"
         
-        $ApkPath = "$ANDROID_PATH\app\build\outputs\apk\debug\app-debug.apk"
+        $ApkPath = "$ANDROID_PATH\app\build\outputs\apk\standard\debug\app-standard-debug.apk"
         if (Test-Path $ApkPath) {
             Write-Host "`n[OK] Debug APK successfully built!" -ForegroundColor Green
             Write-Host "Path: $ApkPath" -ForegroundColor Cyan

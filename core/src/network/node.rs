@@ -1006,7 +1006,14 @@ impl Node {
                 if let Ok(payload) =
                     serde_json::from_slice::<crate::protocol::P2PVoucherPayload>(data)
                 {
-                    if s.get_p2p_voucher(&payload.id).is_none() {
+                    let recipient_clean = payload.recipient.trim().to_lowercase();
+                    let is_for_me = recipient_clean == my_hash.to_hex().to_lowercase();
+                    let valid_amount = payload.amount.is_finite() && payload.amount > 0.0;
+                    let sig_ok = payload.signature.len() >= 128
+                        && hex::decode(&payload.signature)
+                            .map(|b| b.len() == 64)
+                            .unwrap_or(false);
+                    if is_for_me && valid_amount && sig_ok && s.get_p2p_voucher(&payload.id).is_none() {
                         let voucher_record = crate::storage::P2PVoucherRecord {
                             id: payload.id.clone(),
                             creator_hash: payload.creator_hash,
@@ -1028,6 +1035,11 @@ impl Node {
                                 payload.id, payload.amount
                             );
                         }
+                    } else if !is_for_me || !valid_amount || !sig_ok {
+                        trace!(
+                            "Discarded P2P voucher {} (for_me={}, valid_amount={}, sig_ok={})",
+                            payload.id, is_for_me, valid_amount, sig_ok
+                        );
                     }
                 }
             }

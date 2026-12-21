@@ -321,15 +321,24 @@ class LocalAIEngineClass {
                 headers['Authorization'] = `Bearer ${sovereign.apiKey}`;
             }
 
+            const fetchWithTimeout = async (url: string, init: RequestInit, ms: number): Promise<Response> => {
+                const ctrl = new AbortController();
+                const t = setTimeout(() => ctrl.abort(), ms);
+                try {
+                    return await fetch(url, { ...init, signal: ctrl.signal });
+                } finally {
+                    clearTimeout(t);
+                }
+            };
+
             if (isV1) {
                 try {
                     const preHeaders: Record<string, string> = {};
                     if (sovereign.apiKey) preHeaders['Authorization'] = `Bearer ${sovereign.apiKey}`;
-                    const probe = await fetch(`${cleanUrl}/models`, {
+                    const probe = await fetchWithTimeout(`${cleanUrl}/models`, {
                         method: 'GET',
                         headers: preHeaders,
-                        signal: AbortSignal.timeout(1800)
-                    });
+                    }, 1800);
                     if (probe.status >= 500) {
                         return null;
                     }
@@ -354,12 +363,11 @@ class LocalAIEngineClass {
             };
 
             const timeoutMs = options.timeoutMs ?? 25000;
-            const resp = await fetch(targetUrl, {
+            const resp = await fetchWithTimeout(targetUrl, {
                 method: 'POST',
                 headers,
                 body: JSON.stringify(body),
-                signal: AbortSignal.timeout(timeoutMs)
-            });
+            }, timeoutMs);
 
             if (!resp.ok) {
                 // Fallback para endpoints Ollama que solo exponen /api/generate

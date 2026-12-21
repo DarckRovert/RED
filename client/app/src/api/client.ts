@@ -2008,7 +2008,9 @@ export class RedAPIClient {
                 if (currentEs) {
                     try { currentEs.close(); } catch {}
                 }
-                const es = new EventSource(`${this.getURL()}/events`);
+                const token = typeof localStorage !== 'undefined' ? (localStorage.getItem('red_api_key') || localStorage.getItem('red_session_token') || '') : '';
+                const esUrl = token ? `${this.getURL()}/events?token=${encodeURIComponent(token)}` : `${this.getURL()}/events`;
+                const es = new EventSource(esUrl);
                 currentEs = es;
 
                 es.onopen = () => {

@@ -1,3 +1,4 @@
+import { RedNodePlugin } from '../capacitorPlugins';
 /**
  * DuressWipeEngine.ts — RED Tactical Duress & Cryptographic Zeroize Panic Engine
  * 
@@ -214,7 +215,7 @@ export class DuressWipeEngine {
                 if (Capacitor.isNativePlatform()) {
                     const { SecureStoragePlugin } = await import('capacitor-secure-storage-plugin');
                     await SecureStoragePlugin.clear().catch(() => {});
-                    const RedNode = registerPlugin<any>('RedNode');
+                    const RedNode = RedNodePlugin;
                     await RedNode.destroy().catch(() => {});
                 }
             } catch {}

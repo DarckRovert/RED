@@ -19,7 +19,7 @@ export class RedAppBundleEngine {
 (function() {
     if (window.RedSDK) return;
 
-    const APP_ID = ${JSON.stringify(appId)};
+    const APP_ID = ${JSON.stringify(appId).replace(/</g, '\\u003c')};
     const pendingRequests = new Map();
     const eventListeners = new Map();
 
@@ -260,13 +260,15 @@ export class RedAppBundleEngine {
             }
         });
 
-        // Inject SDK script right after <head> or at beginning
+        // Inject strict sandbox CSP + SDK script right after <head> or at beginning
+        const cspTag = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">`;
+        const headInject = `${cspTag}\n${sdkScriptTag}`;
         if (rawHtml.includes('<head>')) {
-            rawHtml = rawHtml.replace('<head>', () => `<head>\n${sdkScriptTag}`);
+            rawHtml = rawHtml.replace('<head>', () => `<head>\n${headInject}`);
         } else if (rawHtml.includes('<html>')) {
-            rawHtml = rawHtml.replace('<html>', () => `<html>\n<head>\n${sdkScriptTag}\n</head>`);
+            rawHtml = rawHtml.replace('<html>', () => `<html>\n<head>\n${headInject}\n</head>`);
         } else {
-            rawHtml = `${sdkScriptTag}\n${rawHtml}`;
+            rawHtml = `${headInject}\n${rawHtml}`;
         }
 
         return rawHtml;
@@ -326,6 +328,9 @@ export class RedAppBundleEngine {
             const parsed = JSON.parse(rawJson) as RedAppBundle;
             if (!parsed.manifest || !parsed.manifest.id || !parsed.files) {
                 throw new Error("El archivo .redapp no tiene un manifiesto o archivos válidos.");
+            }
+            if (!/^[a-z0-9][a-z0-9._-]{1,63}$/i.test(String(parsed.manifest.id))) {
+                throw new Error(`Identificador de MiniApp inválido: ${parsed.manifest.id}`);
             }
 
             // Validar checksum si está presente

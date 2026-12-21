@@ -32,7 +32,7 @@ public class RedActionReceiver extends BroadcastReceiver {
 
     private static String readSessionToken(Context context) {
         try {
-            File tokenFile = new File(context.getFilesDir(), "red_node/session.token");
+            File tokenFile = new File(RedNodeService.getActiveDataDir(context), "session.token");
             if (tokenFile.exists() && tokenFile.isFile()) {
                 try (FileInputStream fis = new FileInputStream(tokenFile);
                      ByteArrayOutputStream baos = new ByteArrayOutputStream()) {

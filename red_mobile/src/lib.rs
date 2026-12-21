@@ -210,13 +210,16 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_startNode(
                 *guard = Some(shutdown_tx);
             }
         }
+        let my_gen = NODE_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
 
-        std::thread::spawn(move || {
+        let handle = std::thread::spawn(move || {
             let rt = match tokio::runtime::Runtime::new() {
                 Ok(r) => r,
                 Err(e) => {
                     error!("Failed to create Tokio runtime for internal node: {:?}", e);
-                    NODE_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
+                    if NODE_GEN.load(std::sync::atomic::Ordering::SeqCst) == my_gen {
+                        NODE_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
+                    }
                     return;
                 }
             };
@@ -235,11 +238,40 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_startNode(
                     }
                 }
             });
-            set_global_api_state(None);
-            set_global_tokio_handle(None);
-            NODE_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
+            if NODE_GEN.load(std::sync::atomic::Ordering::SeqCst) == my_gen {
+                set_global_api_state(None);
+                set_global_tokio_handle(None);
+                NODE_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
+            }
         });
+        if let Ok(mut jg) = NODE_JOIN.get_or_init(|| std::sync::Mutex::new(None)).lock() {
+            *jg = Some(handle);
+        }
     }));
+}
+
+static NODE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static NODE_JOIN: std::sync::OnceLock<std::sync::Mutex<Option<std::thread::JoinHandle<()>>>> =
+    std::sync::OnceLock::new();
+
+fn shutdown_and_join_node() {
+    if let Some(slot) = SHUTDOWN_TX.get() {
+        if let Ok(mut guard) = slot.lock() {
+            if let Some(tx) = guard.take() {
+                let _ = tx.send(true);
+            }
+        }
+    }
+    if let Some(jslot) = NODE_JOIN.get() {
+        if let Ok(mut jg) = jslot.lock() {
+            if let Some(h) = jg.take() {
+                let _ = h.join();
+            }
+        }
+    }
+    set_global_api_state(None);
+    set_global_tokio_handle(None);
+    NODE_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
 }
 
 #[no_mangle]
@@ -248,17 +280,8 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_stopNode(
     _class: JClass,
 ) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if let Some(slot) = SHUTDOWN_TX.get() {
-            if let Ok(mut guard) = slot.lock() {
-                if let Some(tx) = guard.take() {
-                    let _ = tx.send(true);
-                }
-            }
-        }
-        set_global_api_state(None);
-        set_global_tokio_handle(None);
-        NODE_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
-        info!("Graceful stopNode signal sent — user data preserved");
+        shutdown_and_join_node();
+        info!("Graceful stopNode complete — user data preserved");
     }));
 }
 
@@ -269,13 +292,7 @@ pub extern "system" fn Java_f_red_app_RedNodePlugin_destroyNode(
     data_dir_jstr: JString,
 ) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if let Some(slot) = SHUTDOWN_TX.get() {
-            if let Ok(mut guard) = slot.lock() {
-                if let Some(tx) = guard.take() {
-                    let _ = tx.send(true);
-                }
-            }
-        }
+        shutdown_and_join_node();
         let data_dir_str: String = match env.get_string(&data_dir_jstr) {
             Ok(s) => s.into(),
             Err(e) => {
@@ -396,8 +413,9 @@ async fn run_internal_node(
     let api_state_clone = api_state.clone();
     let msg_tx_clone = msg_tx.clone();
     let api_log_dir = data_dir.clone();
+    let mut api_shutdown_rx = shutdown_rx.clone();
 
-    tokio::spawn(async move {
+    let api_task = tokio::spawn(async move {
         let http_addr = "127.0.0.1:7333";
         append_log(
             &api_log_dir,
@@ -413,7 +431,10 @@ async fn run_internal_node(
                     &api_log_dir,
                     "Axum server BOUND and LISTENING on 127.0.0.1:7333 OK",
                 );
-                if let Err(e) = axum::serve(listener, app).await {
+                let graceful = axum::serve(listener, app).with_graceful_shutdown(async move {
+                    let _ = api_shutdown_rx.wait_for(|&stopped| stopped).await;
+                });
+                if let Err(e) = graceful.await {
                     let msg = format!("Axum serve error: {}", e);
                     append_log(&api_log_dir, &msg);
                 }
@@ -658,6 +679,7 @@ async fn run_internal_node(
 
     // Keep runtime alive until stopNode/destroyNode signals clean shutdown
     let _ = shutdown_rx.wait_for(|&stopped| stopped).await;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), api_task).await;
     info!("Shutdown signal received — flushing node cleanly (data preserved)");
     Ok(())
 }

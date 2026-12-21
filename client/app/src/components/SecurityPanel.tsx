@@ -5,6 +5,7 @@ import { useRedStore } from "../store/useRedStore";
 import { useTranslation } from "../lib/i18n/i18nEngine";
 import { toast } from "./Toast";
 import { registerPlugin } from "@capacitor/core";
+import { RedDisguisePlugin } from "../lib/capacitorPlugins";
 import { SystemHealthModal } from "./SystemHealthModal";
 import { SecurityReportModal } from "./SecurityReportModal";
 import { BackupRestoreModal } from "./BackupRestoreModal";
@@ -31,7 +32,7 @@ function legacyCopy(text: string, label: string): void {
     finally { document.body.removeChild(ta); }
 }
 
-const RedDisguise = registerPlugin<any>("RedDisguise");
+const RedDisguise = RedDisguisePlugin;
 
 export default function SecurityPanel() {
     const { navigate, goBack } = useRedStore();
@@ -146,22 +147,25 @@ export default function SecurityPanel() {
         applyPrivacyScreen(savedPrivacy);
     }, []);
 
+    const isCorpVs = (process.env.NEXT_PUBLIC_RED_EDITION || "public").trim().toLowerCase() === "vs";
+
     const applyPrivacyScreen = async (enabled: boolean) => {
+        const eff = isCorpVs ? true : enabled;
         try {
-            const { Capacitor, registerPlugin: reg } = await import("@capacitor/core");
+            const { Capacitor } = await import("@capacitor/core");
             if (Capacitor.isNativePlatform()) {
-                const PrivacyScreen = reg<any>("PrivacyScreen");
-                if (enabled) {
-                    await PrivacyScreen.enable();
+                const { PrivacyScreenPlugin } = await import("../lib/capacitorPlugins");
+                if (eff) {
+                    await PrivacyScreenPlugin.enable();
                 } else {
-                    await PrivacyScreen.disable();
+                    await PrivacyScreenPlugin.disable();
                 }
             }
-            setPrivacyScreenEnabled(enabled);
-            localStorage.setItem("red_privacy_screen", enabled ? "true" : "false");
+            setPrivacyScreenEnabled(eff);
+            localStorage.setItem("red_privacy_screen", eff ? "true" : "false");
         } catch {
-            setPrivacyScreenEnabled(enabled);
-            localStorage.setItem("red_privacy_screen", enabled ? "true" : "false");
+            setPrivacyScreenEnabled(eff);
+            localStorage.setItem("red_privacy_screen", eff ? "true" : "false");
         }
     };
 
@@ -585,7 +589,8 @@ export default function SecurityPanel() {
                         </div>
                         <input
                             type="checkbox"
-                            checked={privacyScreenEnabled}
+                            checked={isCorpVs ? true : privacyScreenEnabled}
+                            disabled={isCorpVs}
                             onChange={e => applyPrivacyScreen(e.target.checked)}
                             style={{ width: "22px", height: "22px", accentColor: "var(--accent-crimson)" }}
                         />

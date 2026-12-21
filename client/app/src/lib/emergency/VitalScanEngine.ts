@@ -1,3 +1,4 @@
+import { RedNodePlugin } from '../capacitorPlugins';
 import { registerPlugin, Capacitor } from '@capacitor/core';
 
 /**
@@ -125,7 +126,7 @@ export class VitalScanEngine {
             // Turn on camera torch/flash on native Android using RedNode or WebRTC fallback
             if (Capacitor.isNativePlatform()) {
                 try {
-                    const RedNode = registerPlugin<any>('RedNode');
+                    const RedNode = RedNodePlugin;
                     await RedNode.setTorch({ enabled: true });
                 } catch (err) {
                     console.warn('[VitalScanEngine] Native torch failed:', err);
@@ -250,7 +251,7 @@ export class VitalScanEngine {
         }
         if (Capacitor.isNativePlatform()) {
             try {
-                const RedNode = registerPlugin<any>('RedNode');
+                const RedNode = RedNodePlugin;
                 RedNode.setTorch({ enabled: false }).catch(() => {});
             } catch {}
         }

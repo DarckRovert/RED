@@ -1,3 +1,4 @@
+import { RedNodePlugin, RedShieldPlugin } from '../capacitorPlugins';
 /**
  * RED 2.0 — RedCyberTunnelEngine.ts
  *
@@ -24,8 +25,8 @@ import { SniSpoofEngine, SniTarget, SniProbeResult } from './sniSpoofEngine';
 import { meshGatewayEngine } from './MeshGatewayEngine';
 import { RED_VERSION } from '../version';
 
-const RedNode = registerPlugin<any>('RedNode');
-const RedShield = registerPlugin<any>('RedShield');
+const RedNode = RedNodePlugin;
+const RedShield = RedShieldPlugin;
 
 export type CyberTunnelMode = 'ZERO_RATING_SNI' | 'MESH_GATEWAY' | 'DNS_STEALTH';
 
