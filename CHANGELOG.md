@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased] - Post-126.6.4 Mesh & Relay Hardening
+### Fixed & Hardened
+- **Relay Challenge-Response & Transport (`client/app/src/lib/mesh/blindRelayTransport.ts`, `meshRouter.ts`):** Added Ed25519 signed registration proof (`red-relay-register:v1:{nonce}:{peer_id}`) with legacy fallback, `WeakMap` per-socket challenge tracking for `updateIdentity()`, HTTPS relay port `7334` detection, `@noble/curves/ed25519.js` beacon verification (compatible with older Android WebViews), full-frame `dedupKey` fingerprinting (length + head/mid/tail) preventing same-millisecond multi-chunk RPC drops, and `skipDtn` propagation so protocol/RPC envelopes bypass DTN re-enqueueing.
+- **MiniApp SDK Signing & Failover (`client/app/src/lib/miniapp/RedSDKBridge.ts`):** Fixed `canonicalize()` to omit `undefined` object keys (and normalize `undefined` array items to `null`) so Ed25519 request signatures match JSON wire serialization; added `{ noBond: true }` bypass for RPCs; corrected `configureRelayTrust` endpoint priority order so LAN relay endpoints stay ahead of remote relay URLs.
+
 ## [126.6.4] - 2026-12-20
 ### Security, Android & Core Reliability (`/caceria-bugs`)
 - **Android SSE Auth, FGS & Disguise (`red_mobile/src/api.rs`, `RedNodeService.java`, `AndroidManifest.xml`, `RedDisguisePlugin.java`, `RedNodePlugin.java`):** Accepted constant-time `?token=` strictly for `/api/events` & `/api/network/outbound` SSE streams (fixing permanent 401 loop on Android WebView) and injected `X-Red-Session-Token` in `RedNodeService` with `activeDataDir` propagation; added `DefaultLauncherAlias` + `CalculatorAlias` so disguise never disables `.MainActivity`; handled `START_STICKY` (`intent == null`) + Android 15 `onTimeout()`; hardened `validateHttpsPublicUrl` (`getAllByName`, CGNAT/ULA block, flavor `vs` OTA block) and `fileName` handling in cached APK helpers.
