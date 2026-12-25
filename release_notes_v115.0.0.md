@@ -71,7 +71,7 @@ obligatorio en `.agents/rules/governance.md` y workflows.
 ## Correcciones de Gobernanza y Seguridad
 
 ### [S1] Contraseña de keystore eliminada del código fuente
-`build.gradle` tenía `storePassword "red_sovereign_release_2026"` hardcodeado.
+`build.gradle` tenía `storePassword "<redacted>"` hardcodeado.
 Migrado a `gradle.properties` local (excluido del repo via `.gitignore`).
 
 ### [S2] `computeFileSha256` implementado en plugin nativo Java

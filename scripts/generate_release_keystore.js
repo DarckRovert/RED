@@ -14,7 +14,11 @@ const keystorePath = path.join(rootDir, 'client', 'app', 'android', 'red-release
 const keytoolPath = 'C:\\Users\\darck\\.jdk\\jbr21\\bin\\keytool.exe';
 
 const KEY_ALIAS = 'red-release-key';
-const KEY_PASS = 'red_sovereign_release_2026';
+const KEY_PASS = process.env.RED_RELEASE_STORE_PASSWORD || '';
+if (!KEY_PASS) {
+    console.error('❌ Define RED_RELEASE_STORE_PASSWORD en el entorno antes de generar el keystore.');
+    process.exit(1);
+}
 const DNAME = 'CN=RED Sovereign Foundation, OU=Tactical Mesh OS, O=RED Network, L=Lima, ST=Lima, C=PE';
 const VALIDITY_DAYS = 10950; // 30 años (hasta 2056, superando holgadamente el requisito de Google Play)
 
