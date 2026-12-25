@@ -1360,20 +1360,29 @@ class MeshRouter {
    * Send a payload to a specific recipient identity hash.
    * Tracks delivery in the persistent DTN queue until end-to-end DELIVERY_ACK is confirmed.
    */
-  async send(recipientHash: string, payload: Uint8Array): Promise<'sent' | 'queued' | 'failed'> {
+  async send(recipientHash: string, payload: Uint8Array, options?: { noBond?: boolean }): Promise<'sent' | 'queued' | 'failed'> {
     const canonicalRecipient = this.getCanonicalId(recipientHash);
 
     const isBroadcast =
       canonicalRecipient === 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' ||
       canonicalRecipient === '0000000000000000000000000000000000000000000000000000000000000000';
 
-    let isProtocol = false;
-    try {
-      const str = new TextDecoder().decode(payload);
-      if (str.includes('DELIVERY_ACK') || str.includes('IDENTITY_ANNOUNCE') || str.includes('IDENTITY_RESPONSE') || str.includes(PQC_TYPE_KEY_ANNOUNCE)) {
-        isProtocol = true;
-      }
-    } catch {}
+    let isProtocol = Boolean(options?.noBond);
+    if (!isProtocol) {
+      try {
+        const str = new TextDecoder().decode(payload);
+        if (
+          str.includes('DELIVERY_ACK') ||
+          str.includes('IDENTITY_ANNOUNCE') ||
+          str.includes('IDENTITY_RESPONSE') ||
+          str.includes('APP_RPC_') ||
+          str.includes('HIVE_INFERENCE_') ||
+          str.includes(PQC_TYPE_KEY_ANNOUNCE)
+        ) {
+          isProtocol = true;
+        }
+      } catch {}
+    }
 
     let finalPayload = payload;
     let packetFlags = isE2eContainer(payload) ? 0x01 : 0x00;

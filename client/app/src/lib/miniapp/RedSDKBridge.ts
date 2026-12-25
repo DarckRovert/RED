@@ -473,15 +473,43 @@ export class RedSDKBridge {
 
                 const localX = await getOrCreateLocalX25519KeyPair();
                 const peerX = getPeerX25519Key(targetDid);
-                const envelope = {
+                const payloadObj = params?.payload ?? {};
+                const canonicalize = (val: any): string => {
+                    if (val === null || typeof val !== 'object') return JSON.stringify(val);
+                    if (Array.isArray(val)) return '[' + val.map(canonicalize).join(',') + ']';
+                    const keys = Object.keys(val).sort();
+                    return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonicalize(val[k])).join(',') + '}';
+                };
+                let authObj: Record<string, any> | undefined;
+                if (typeof localStorage !== 'undefined') {
+                    try {
+                        const rawPriv = (localStorage.getItem('red_private_key') || '').trim();
+                        if (/^[0-9a-f]{64}$/i.test(rawPriv)) {
+                            const privBytes = hexToBytes(rawPriv);
+                            const pubBytes = ed25519.getPublicKey(privBytes);
+                            const pubHex = bytesToHex(pubBytes);
+                            const didClean = String(this.context.userDid || '').replace(/^did:red:/i, '').split(':')[0].trim().toLowerCase();
+                            const tsMs = Date.now();
+                            const nonceBytes = new Uint8Array(12);
+                            crypto.getRandomValues(nonceBytes);
+                            const nonce = bytesToHex(nonceBytes);
+                            const payloadHash = bytesToHex(sha256(new TextEncoder().encode(canonicalize(payloadObj))));
+                            const canonical = `VS_RPC_AUTH|${didClean}|${reqId}|${tsMs}|${nonce}|${payloadHash}`;
+                            const sigHex = bytesToHex(ed25519.sign(new TextEncoder().encode(canonical), privBytes));
+                            authObj = { pubKeyHex: pubHex, sigHex, nonce, ts: tsMs, x25519PubHex: localX.publicKeyHex };
+                        }
+                    } catch {}
+                }
+                const envelope: Record<string, any> = {
                     type: 'APP_RPC_REQ',
                     appId: this.manifest.id,
                     reqId,
                     topic,
                     clientX25519PubHex: localX.publicKeyHex,
-                    payload: params?.payload ?? {},
+                    payload: payloadObj,
                     timestamp: Date.now(),
                 };
+                if (authObj) envelope.auth = authObj;
                 const rawJson = JSON.stringify(envelope);
                 const CHUNK_SIZE = 18000;
                 const maybeEncryptFrame = async (bytes: Uint8Array): Promise<Uint8Array> => {
@@ -505,7 +533,7 @@ export class RedSDKBridge {
                 try {
                     if (rawJson.length <= CHUNK_SIZE) {
                         const wireBytes = await maybeEncryptFrame(new TextEncoder().encode(rawJson));
-                        await meshRouter.send(targetDid, wireBytes);
+                        await meshRouter.send(targetDid, wireBytes, { noBond: true });
                     } else {
                         const total = Math.ceil(rawJson.length / CHUNK_SIZE);
                         for (let i = 0; i < total; i++) {
@@ -519,7 +547,7 @@ export class RedSDKBridge {
                                 data: rawJson.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE),
                             };
                             const wireBytes = await maybeEncryptFrame(new TextEncoder().encode(JSON.stringify(chunkEnv)));
-                            await meshRouter.send(targetDid, wireBytes);
+                            await meshRouter.send(targetDid, wireBytes, { noBond: true });
                         }
                     }
                     return await waitPromise;
@@ -542,6 +570,7 @@ export class RedSDKBridge {
                 }
                 const hostDid = String(params?.hostDid || '').trim();
                 const relayUrl = String(params?.relayUrl || '').trim();
+                const lanRelayUrl = String(params?.lanRelayUrl || '').trim();
                 const x25519PubHex = String(params?.x25519PubHex || '').trim();
                 const trustedDids = Array.isArray(params?.trustedDids) ? params.trustedDids.map(String) : null;
                 if (hostDid && x25519PubHex) {
@@ -556,10 +585,11 @@ export class RedSDKBridge {
                         mqttRelay.subscribeBeaconForDid(hostDid);
                     } catch {}
                 }
-                if (relayUrl) {
+                const candidateRelays = [lanRelayUrl, relayUrl].filter(Boolean);
+                for (const rUrl of candidateRelays) {
                     let parsedRelay: URL;
                     try {
-                        parsedRelay = new URL(relayUrl);
+                        parsedRelay = new URL(rUrl);
                     } catch {
                         throw new Error('relayUrl inválida.');
                     }
@@ -571,7 +601,7 @@ export class RedSDKBridge {
                     }
                     try {
                         const { blindRelay } = await import('../mesh/blindRelayTransport');
-                        blindRelay.addDynamicRelayEndpoint(relayUrl, true);
+                        blindRelay.addDynamicRelayEndpoint(rUrl, true);
                     } catch {}
                 }
                 if (trustedDids) {

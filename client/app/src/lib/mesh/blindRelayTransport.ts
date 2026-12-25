@@ -11,11 +11,12 @@
  * - Full P2P WebRTC Signaling: negotiates direct DataChannels so relays only handle initial contact.
  */
 
+import { ed25519 } from '@noble/curves/ed25519.js';
 import { unifiedPush } from '../network/UnifiedPushManager';
 import { RED_VERSION } from '../version';
 
 export interface BlindRelayMessage {
-    type: 'register' | 'relay' | 'signal' | 'ping' | 'pong' | 'ack' | 'delivery' | 'signal_delivery';
+    type: 'register' | 'challenge' | 'relay' | 'signal' | 'ping' | 'pong' | 'ack' | 'delivery' | 'signal_delivery';
     peer_id?: string;
     target_peer_id?: string;
     from_peer_id?: string;
@@ -25,6 +26,9 @@ export interface BlindRelayMessage {
     status?: string;
     version?: string;
     push_endpoint?: string;
+    nonce?: string;
+    pubkey_hex?: string;
+    signature_hex?: string;
 }
 
 export class BlindRelayTransport {
@@ -36,6 +40,8 @@ export class BlindRelayTransport {
     private pingTimer: any = null;
     public isConnected: boolean = false;
     private reconnectTimers: Map<string, any> = new Map();
+    private registerFallbackTimers: Map<WebSocket, any> = new Map();
+    private registeredSockets: Set<WebSocket> = new Set();
     private seenPayloadHashes: Set<string> = new Set();
     private dynamicEndpoints: string[] = [];
     private verifiedBeaconSeq: Map<string, number> = new Map();
@@ -262,15 +268,29 @@ export class BlindRelayTransport {
             ws.onopen = () => {
                 console.log(`[BlindRelay] Connected to Sovereign Relay: ${url}`);
                 this.isConnected = true;
-                this.registerOnSocket(ws);
+                this.registeredSockets.delete(ws);
+                // Wait briefly for optional red-node Ed25519 challenge frame before falling back to legacy register
+                const prevTimer = this.registerFallbackTimers.get(ws);
+                if (prevTimer) clearTimeout(prevTimer);
+                const fbTimer = setTimeout(() => {
+                    this.registerFallbackTimers.delete(ws);
+                    if (!this.registeredSockets.has(ws) && ws.readyState === WebSocket.OPEN) {
+                        this.registerOnSocket(ws);
+                    }
+                }, 1200);
+                this.registerFallbackTimers.set(ws, fbTimer);
                 this.notifyConnect();
             };
 
             ws.onmessage = (event) => {
-                this.handleIncomingFrame(event.data);
+                this.handleIncomingFrame(event.data, ws);
             };
 
             ws.onclose = () => {
+                const fb = this.registerFallbackTimers.get(ws);
+                if (fb) clearTimeout(fb);
+                this.registerFallbackTimers.delete(ws);
+                this.registeredSockets.delete(ws);
                 this.sockets.delete(url);
                 this.updateConnectedState();
                 this.scheduleReconnect(url);
@@ -284,16 +304,42 @@ export class BlindRelayTransport {
         }
     }
 
-    private registerOnSocket(ws: WebSocket): void {
+    private buildSignedRegistrationProof(nonce: string): { pubkey_hex?: string; signature_hex?: string } {
+        if (!nonce || !this.myId || typeof localStorage === 'undefined') return {};
+        try {
+            const privHex = (localStorage.getItem('red_private_key') || '').trim();
+            if (!/^[0-9a-f]{64}$/i.test(privHex)) return {};
+            const privBytes = this.hexToBytes(privHex);
+            const pubBytes = ed25519.getPublicKey(privBytes);
+            const msg = new TextEncoder().encode(`red-relay-register:v1:${nonce}:${this.myId}`);
+            const sigBytes = ed25519.sign(msg, privBytes);
+            return {
+                pubkey_hex: this.bytesToHex(pubBytes),
+                signature_hex: this.bytesToHex(sigBytes),
+            };
+        } catch {
+            return {};
+        }
+    }
+
+    private registerOnSocket(ws: WebSocket, challengeNonce?: string): void {
         if (!this.myId || ws.readyState !== WebSocket.OPEN) return;
+        const fb = this.registerFallbackTimers.get(ws);
+        if (fb) {
+            clearTimeout(fb);
+            this.registerFallbackTimers.delete(ws);
+        }
+        const proof = challengeNonce ? this.buildSignedRegistrationProof(challengeNonce) : {};
         const msg: BlindRelayMessage = {
             type: 'register',
             peer_id: this.myId,
             version: RED_VERSION,
             push_endpoint: unifiedPush.getEndpoint() || undefined,
+            ...(proof.pubkey_hex && proof.signature_hex ? proof : {}),
         };
         try {
             ws.send(JSON.stringify(msg));
+            this.registeredSockets.add(ws);
         } catch {}
     }
 
@@ -323,11 +369,15 @@ export class BlindRelayTransport {
         this.reconnectTimers.set(url, timer);
     }
 
-    private handleIncomingFrame(data: any): void {
+    private handleIncomingFrame(data: any, sourceWs?: WebSocket): void {
         if (typeof data !== 'string') return;
 
         try {
             const msg = JSON.parse(data) as BlindRelayMessage;
+            if (msg.type === 'challenge' && msg.nonce && sourceWs) {
+                this.registerOnSocket(sourceWs, String(msg.nonce));
+                return;
+            }
             if (msg.type === 'delivery' && msg.from_peer_id && msg.payload) {
                 // Deduplicate incoming frames
                 const dedupKey = `${msg.from_peer_id}:${msg.timestamp || 0}:${msg.payload.slice(0, 32)}`;
