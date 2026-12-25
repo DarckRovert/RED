@@ -475,9 +475,10 @@ export class RedSDKBridge {
                 const peerX = getPeerX25519Key(targetDid);
                 const payloadObj = params?.payload ?? {};
                 const canonicalize = (val: any): string => {
+                    if (val === undefined) return 'null';
                     if (val === null || typeof val !== 'object') return JSON.stringify(val);
-                    if (Array.isArray(val)) return '[' + val.map(canonicalize).join(',') + ']';
-                    const keys = Object.keys(val).sort();
+                    if (Array.isArray(val)) return '[' + val.map((item) => (item === undefined ? 'null' : canonicalize(item))).join(',') + ']';
+                    const keys = Object.keys(val).filter((k) => val[k] !== undefined).sort();
                     return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonicalize(val[k])).join(',') + '}';
                 };
                 let authObj: Record<string, any> | undefined;
@@ -585,8 +586,13 @@ export class RedSDKBridge {
                         mqttRelay.subscribeBeaconForDid(hostDid);
                     } catch {}
                 }
-                const candidateRelays = [lanRelayUrl, relayUrl].filter(Boolean);
-                for (const rUrl of candidateRelays) {
+                // Push remote tunnel first (lower priority), then LAN WSS with priority=true so LAN stays first
+                const candidateRelays = [
+                    ...(relayUrl ? [{ url: relayUrl, prio: !lanRelayUrl }] : []),
+                    ...(lanRelayUrl ? [{ url: lanRelayUrl, prio: true }] : []),
+                ];
+                for (const cand of candidateRelays) {
+                    const rUrl = cand.url;
                     let parsedRelay: URL;
                     try {
                         parsedRelay = new URL(rUrl);
@@ -601,7 +607,7 @@ export class RedSDKBridge {
                     }
                     try {
                         const { blindRelay } = await import('../mesh/blindRelayTransport');
-                        blindRelay.addDynamicRelayEndpoint(rUrl, true);
+                        blindRelay.addDynamicRelayEndpoint(rUrl, cand.prio);
                     } catch {}
                 }
                 if (trustedDids) {

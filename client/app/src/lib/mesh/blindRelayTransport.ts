@@ -132,7 +132,8 @@ export class BlindRelayTransport {
         const hostname = window.location.hostname;
         if (hostname && !hostname.endsWith('.github.io')) {
             const proto = isHttps ? 'wss:' : 'ws:';
-            endpoints.push(`${proto}//${hostname}:7331/relay/ws`);
+            const relayPort = isHttps ? 7334 : 7331;
+            endpoints.push(`${proto}//${hostname}:${relayPort}/relay/ws`);
         }
 
         // 4. Default community seed pool
@@ -193,8 +194,7 @@ export class BlindRelayTransport {
             if (derivedDid !== cleanDid) return false;
             const sigBytes = this.hexToBytes(beacon.sigHex.trim());
             const msgBytes = new TextEncoder().encode(`RED_RELAY_BEACON|${cleanDid}|${beacon.url.trim()}|${beacon.seq}|${beacon.ts}`);
-            const key = await subtle.importKey('raw', pubBytes.buffer as ArrayBuffer, { name: 'Ed25519' }, false, ['verify']);
-            const ok = await subtle.verify('Ed25519', key, sigBytes.buffer as ArrayBuffer, msgBytes);
+            const ok = ed25519.verify(sigBytes, msgBytes, pubBytes);
             if (!ok) return false;
             this.verifiedBeaconSeq.set(cleanDid, beacon.seq);
             return this.addDynamicRelayEndpoint(beacon.url, true);
@@ -343,9 +343,11 @@ export class BlindRelayTransport {
         } catch {}
     }
 
+    private socketChallenges = new WeakMap<WebSocket, string>();
+
     private registerOnAllSockets(): void {
         for (const [, ws] of this.sockets) {
-            this.registerOnSocket(ws);
+            this.registerOnSocket(ws, this.socketChallenges.get(ws));
         }
     }
 
@@ -375,12 +377,17 @@ export class BlindRelayTransport {
         try {
             const msg = JSON.parse(data) as BlindRelayMessage;
             if (msg.type === 'challenge' && msg.nonce && sourceWs) {
-                this.registerOnSocket(sourceWs, String(msg.nonce));
+                const nonceStr = String(msg.nonce);
+                this.socketChallenges.set(sourceWs, nonceStr);
+                this.registerOnSocket(sourceWs, nonceStr);
                 return;
             }
             if (msg.type === 'delivery' && msg.from_peer_id && msg.payload) {
-                // Deduplicate incoming frames
-                const dedupKey = `${msg.from_peer_id}:${msg.timestamp || 0}:${msg.payload.slice(0, 32)}`;
+                // Fingerprint full frame (len + head + mid + tail) so multi-chunk RPCs in same ms never collide
+                const plen = msg.payload.length;
+                const mid = Math.floor(plen / 2);
+                const sig = `${plen}:${msg.payload.slice(0, 24)}:${msg.payload.slice(mid, mid + 24)}:${msg.payload.slice(-24)}`;
+                const dedupKey = `${msg.from_peer_id}:${msg.timestamp || 0}:${sig}`;
                 if (this.seenPayloadHashes.has(dedupKey)) return;
                 this.seenPayloadHashes.add(dedupKey);
                 if (this.seenPayloadHashes.size > 5000) {

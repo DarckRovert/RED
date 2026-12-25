@@ -1441,7 +1441,7 @@ class MeshRouter {
       return this.sendBonded(canonicalRecipient, finalPayload, packetFlags);
     }
 
-    return this.forwardPacket(packet, null);
+    return this.forwardPacket(packet, null, isProtocol);
   }
 
   /**
@@ -2466,20 +2466,23 @@ class MeshRouter {
 
   private async forwardPacket(
     packet: MeshPacket,
-    exceptPeer: string | null
+    exceptPeer: string | null,
+    skipDtn: boolean = false
   ): Promise<'sent' | 'queued' | 'failed'> {
     const encoded = encode(packet);
     const isBroadcast =
       packet.recipient === 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' ||
       packet.recipient === '0000000000000000000000000000000000000000000000000000000000000000';
 
-    let isProtocol = false;
-    try {
-      const previewStr = new TextDecoder().decode(packet.payload.slice(0, 100));
-      if (previewStr.includes('DELIVERY_ACK') || previewStr.includes('IDENTITY_ANNOUNCE') || previewStr.includes('IDENTITY_RESPONSE') || previewStr.includes('PQC_KEY') || previewStr.includes('KURAMOTO') || previewStr.includes('SWARM_PHEROMONE')) {
-        isProtocol = true;
-      }
-    } catch {}
+    let isProtocol = skipDtn;
+    if (!isProtocol) {
+      try {
+        const previewStr = new TextDecoder().decode(packet.payload.slice(0, 100));
+        if (previewStr.includes('DELIVERY_ACK') || previewStr.includes('IDENTITY_ANNOUNCE') || previewStr.includes('IDENTITY_RESPONSE') || previewStr.includes('PQC_KEY') || previewStr.includes('KURAMOTO') || previewStr.includes('SWARM_PHEROMONE') || previewStr.includes('APP_RPC_') || previewStr.includes('HIVE_INFERENCE_')) {
+          isProtocol = true;
+        }
+      } catch {}
+    }
 
     // DTN Store-and-Forward Preventivo: Respaldar paquete unicast en almacén persistente
     // ANTES de evaluar rutas rápidas, garantizando recuperación si el enlace físico colapsa
