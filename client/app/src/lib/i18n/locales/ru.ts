@@ -138,6 +138,7 @@ export const ru: I18nSchema = {
         quality: "Качество Mesh-соединения",
     },
     chat: {
+        publish_poll: "Опубликовать опрос",
         type_message: "Введите зашифрованное сообщение...",
         send_btn: "Отправить",
         voice_note: "Голосовое сообщение",
@@ -1101,6 +1102,7 @@ export const ru: I18nSchema = {
     },
 
     tactical_hubs: {
+        tool_sovereign_economy: "Суверенная экономика",
         hub1_title: "1. Сообщения и отряды",
         hub1_desc: "P2P чаты Double Ratchet, ключи SenderKeys, каналы #, лента, LoRa и доска",
         hub1_badge: "P2P E2E",
@@ -1486,6 +1488,9 @@ export const ru: I18nSchema = {
     },
 
     chat_modals: {
+        read_by_me_title: "Прочитано",
+        delivered_to_me_title: "Получено",
+        sent_by_peer_title: "Отправлено контактом",
         you: "You",
         online_mesh_link: "Online • Mesh Link",
         confirm_block_contact: "Block {name}? They will not be able to send messages or request links.",
@@ -1589,6 +1594,7 @@ export const ru: I18nSchema = {
         send_btn: "Отправить",
     },
     message_info: {
+        read_by_me: "Прочитано на этом устройстве",
         read_recently: "Недавно прочитано",
         encrypted_image: "📷 [Зашифрованное изображение]",
         p2p_voice_note: "🎙️ [Голосовое сообщение P2P]",

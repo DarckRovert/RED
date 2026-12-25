@@ -138,6 +138,7 @@ export const ar: I18nSchema = {
         quality: "جودة اتصال الشبكة",
     },
     chat: {
+        publish_poll: "نشر الاستطلاع",
         type_message: "اكتب رسالة مشفرة...",
         send_btn: "إرسال",
         voice_note: "رسالة صوتية",
@@ -1101,6 +1102,7 @@ export const ar: I18nSchema = {
     },
 
     tactical_hubs: {
+        tool_sovereign_economy: "الاقتصاد السيادي",
         hub1_title: "1. المراسلة والفرق",
         hub1_desc: "محادثات P2P مشفرة، قنوات #، حائط تواصل، راديو LoRa ولوحة مشتركة",
         hub1_badge: "P2P E2E",
@@ -1486,6 +1488,9 @@ export const ar: I18nSchema = {
     },
 
     chat_modals: {
+        read_by_me_title: "مقروء",
+        delivered_to_me_title: "تم الاستلام",
+        sent_by_peer_title: "أُرسل بواسطة جهة الاتصال",
         you: "You",
         online_mesh_link: "Online • Mesh Link",
         confirm_block_contact: "Block {name}? They will not be able to send messages or request links.",
@@ -1589,6 +1594,7 @@ export const ar: I18nSchema = {
         send_btn: "إرسال",
     },
     message_info: {
+        read_by_me: "تمت القراءة على هذا الجهاز",
         read_recently: "تمت القراءة مؤخرًا",
         encrypted_image: "📷 [صورة مشفرة]",
         p2p_voice_note: "🎙️ [رسالة صوتية P2P]",

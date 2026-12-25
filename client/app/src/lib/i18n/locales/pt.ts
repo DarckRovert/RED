@@ -138,6 +138,7 @@ export const pt: I18nSchema = {
         quality: "Qualidade do Enlace em Malha",
     },
     chat: {
+        publish_poll: "Publicar enquete",
         type_message: "Digite uma mensagem criptografada...",
         send_btn: "Transmitir",
         voice_note: "Mensagem de voz",
@@ -1101,6 +1102,7 @@ export const pt: I18nSchema = {
     },
 
     tactical_hubs: {
+        tool_sovereign_economy: "Economia Soberana",
         hub1_title: "Comunicações & Mesh",
         hub1_desc: "Canais públicos, mensagens de esquadrão, quadros táticos e transmissões.",
         hub1_badge: "7 FERRAMENTAS",
@@ -1486,6 +1488,9 @@ export const pt: I18nSchema = {
     },
 
     chat_modals: {
+        read_by_me_title: "Lido",
+        delivered_to_me_title: "Recebido",
+        sent_by_peer_title: "Enviado pelo contato",
         you: "Você",
         online_mesh_link: "Online • Mesh Link",
         confirm_block_contact: "Block {name}? They will not be able to send messages or request links.",
@@ -1589,6 +1594,7 @@ export const pt: I18nSchema = {
         send_btn: "Enviar Contato",
     },
     message_info: {
+        read_by_me: "Lido neste dispositivo",
         read_recently: "Lido recentemente",
         encrypted_image: "📷 [Imagem criptografada]",
         p2p_voice_note: "🎙️ [Mensagem de voz P2P]",

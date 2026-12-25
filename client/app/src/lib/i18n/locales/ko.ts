@@ -138,6 +138,7 @@ export const ko: I18nSchema = {
         quality: "메시 링크 품질",
     },
     chat: {
+        publish_poll: "투표 게시",
         type_message: "암호화된 메시지 입력...",
         send_btn: "전송",
         voice_note: "음성 메시지",
@@ -1101,6 +1102,7 @@ export const ko: I18nSchema = {
     },
 
     tactical_hubs: {
+        tool_sovereign_economy: "주권 경제",
         hub1_title: "1. 메시지 & 분대",
         hub1_desc: "더블 라쳇 P2P 채팅, SenderKeys, #채널, 소셜 피드, LoRa 및 캔버스",
         hub1_badge: "P2P E2E",
@@ -1486,6 +1488,9 @@ export const ko: I18nSchema = {
     },
 
     chat_modals: {
+        read_by_me_title: "읽음",
+        delivered_to_me_title: "수신됨",
+        sent_by_peer_title: "상대방이 보냄",
         you: "You",
         online_mesh_link: "Online • Mesh Link",
         confirm_block_contact: "Block {name}? They will not be able to send messages or request links.",
@@ -1589,6 +1594,7 @@ export const ko: I18nSchema = {
         send_btn: "전송",
     },
     message_info: {
+        read_by_me: "이 기기에서 읽음",
         read_recently: "최근 읽음",
         encrypted_image: "📷 [암호화된 이미지]",
         p2p_voice_note: "🎙️ [P2P 음성 메모]",

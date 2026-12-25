@@ -4,6 +4,9 @@
 ### Fixed & Hardened
 - **Relay Challenge-Response & Transport (`client/app/src/lib/mesh/blindRelayTransport.ts`, `meshRouter.ts`):** Added Ed25519 signed registration proof (`red-relay-register:v1:{nonce}:{peer_id}`) with legacy fallback, `WeakMap` per-socket challenge tracking for `updateIdentity()`, HTTPS relay port `7334` detection, `@noble/curves/ed25519.js` beacon verification (compatible with older Android WebViews), full-frame `dedupKey` fingerprinting (length + head/mid/tail) preventing same-millisecond multi-chunk RPC drops, and `skipDtn` propagation so protocol/RPC envelopes bypass DTN re-enqueueing.
 - **MiniApp SDK Signing & Failover (`client/app/src/lib/miniapp/RedSDKBridge.ts`):** Fixed `canonicalize()` to omit `undefined` object keys (and normalize `undefined` array items to `null`) so Ed25519 request signatures match JSON wire serialization; added `{ noBond: true }` bypass for RPCs; corrected `configureRelayTrust` endpoint priority order so LAN relay endpoints stay ahead of remote relay URLs.
+- **MiniApp Modal Hooks (`client/app/src/components/miniapp/MiniAppContainerModal.tsx`):** Moved ref synchronization into `useEffect` to satisfy React hooks rules cleanly (`eslint --quiet` exit `0`).
+- **Complete 12-Locale i18n Parity (`client/app/src/lib/i18n/locales/*.ts`):** Added 6 missing keys (`chat.publish_poll`, `tactical_hubs.tool_sovereign_economy`, `chat_modals.{read_by_me,delivered_to_me,sent_by_peer}_title`, `message_info.read_by_me`) across all 12 locales (`ar,de,en,es,fr,it,ja,ko,pt,qu,ru,zh`) — `0` missing keys across `1,558` keys / `480` source files.
+- **Verification:** `tsc --noEmit`, `eslint --quiet`, `check_release_integrity.js --strict` (`50/50`, `0` errors / `0` warnings), Phase 7 MiniApps (`62/62`), and Rust workspace `cargo test` (`131/131`).
 
 ## [126.6.4] - 2026-12-20
 ### Security, Android & Core Reliability (`/caceria-bugs`)

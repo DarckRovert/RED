@@ -138,6 +138,7 @@ export const it: I18nSchema = {
         quality: "Qualità Collegamento Mesh",
     },
     chat: {
+        publish_poll: "Pubblica sondaggio",
         type_message: "Scrivi un messaggio cifrato...",
         send_btn: "Invia",
         voice_note: "Messaggio vocale",
@@ -1101,6 +1102,7 @@ export const it: I18nSchema = {
     },
 
     tactical_hubs: {
+        tool_sovereign_economy: "Economia sovrana",
         hub1_title: "1. Messaggistica & Squadre",
         hub1_desc: "Chat P2P Double Ratchet, SenderKeys, Canali #, Bacheca, LoRa e Lavagna",
         hub1_badge: "P2P E2E",
@@ -1486,6 +1488,9 @@ export const it: I18nSchema = {
     },
 
     chat_modals: {
+        read_by_me_title: "Letto",
+        delivered_to_me_title: "Ricevuto",
+        sent_by_peer_title: "Inviato dal contatto",
         you: "You",
         online_mesh_link: "Online • Mesh Link",
         confirm_block_contact: "Block {name}? They will not be able to send messages or request links.",
@@ -1589,6 +1594,7 @@ export const it: I18nSchema = {
         send_btn: "Invia",
     },
     message_info: {
+        read_by_me: "Letto su questo dispositivo",
         read_recently: "Letto di recente",
         encrypted_image: "📷 [Immagine crittografata]",
         p2p_voice_note: "🎙️ [Nota vocale P2P]",

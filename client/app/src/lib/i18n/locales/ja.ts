@@ -138,6 +138,7 @@ export const ja: I18nSchema = {
         quality: "メッシュ回線品質",
     },
     chat: {
+        publish_poll: "投票を公開",
         type_message: "暗号化メッセージを入力...",
         send_btn: "送信",
         voice_note: "音声メモ",
@@ -1101,6 +1102,7 @@ export const ja: I18nSchema = {
     },
 
     tactical_hubs: {
+        tool_sovereign_economy: "主権経済",
         hub1_title: "1. メッセージ＆部隊",
         hub1_desc: "二重ラチェット暗号、SenderKeys、#チャンネル、掲示板、LoRa、キャンバス",
         hub1_badge: "P2P E2E",
@@ -1486,6 +1488,9 @@ export const ja: I18nSchema = {
     },
 
     chat_modals: {
+        read_by_me_title: "既読",
+        delivered_to_me_title: "受信済み",
+        sent_by_peer_title: "連絡先が送信",
         you: "You",
         online_mesh_link: "Online • Mesh Link",
         confirm_block_contact: "Block {name}? They will not be able to send messages or request links.",
@@ -1589,6 +1594,7 @@ export const ja: I18nSchema = {
         send_btn: "送信",
     },
     message_info: {
+        read_by_me: "この端末で既読",
         read_recently: "最近既読",
         encrypted_image: "📷 [暗号化画像]",
         p2p_voice_note: "🎙️ [P2Pボイスメモ]",

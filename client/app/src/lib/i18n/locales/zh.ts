@@ -138,6 +138,7 @@ export const zh: I18nSchema = {
         quality: "网状链路质量",
     },
     chat: {
+        publish_poll: "发布投票",
         type_message: "输入加密消息...",
         send_btn: "发送",
         voice_note: "语音留言",
@@ -1101,6 +1102,7 @@ export const zh: I18nSchema = {
     },
 
     tactical_hubs: {
+        tool_sovereign_economy: "主权经济",
         hub1_title: "1. 消息通信与小队",
         hub1_desc: "双棘轮 P2P 聊天、群密钥加密、#公共频道、社交墙、LoRa 与画板",
         hub1_badge: "P2P 端到端",
@@ -1486,6 +1488,9 @@ export const zh: I18nSchema = {
     },
 
     chat_modals: {
+        read_by_me_title: "已读",
+        delivered_to_me_title: "已收到",
+        sent_by_peer_title: "由联系人发送",
         you: "You",
         online_mesh_link: "Online • Mesh Link",
         confirm_block_contact: "Block {name}? They will not be able to send messages or request links.",
@@ -1589,6 +1594,7 @@ export const zh: I18nSchema = {
         send_btn: "发送",
     },
     message_info: {
+        read_by_me: "已在此设备上阅读",
         read_recently: "最近已读",
         encrypted_image: "📷 [加密图像]",
         p2p_voice_note: "🎙️ [P2P语音留言]",

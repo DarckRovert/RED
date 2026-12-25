@@ -69,8 +69,10 @@ export const MiniAppContainerModal: React.FC<MiniAppContainerModalProps> = ({
     const [liveVisionState, setLiveVisionState] = useState<LiveVisionStateUpdate>({ status: 'idle' });
     const activeCheckoutRef = useRef(activeCheckoutIntent);
     const liveVisionRef = useRef(liveVisionSession);
-    activeCheckoutRef.current = activeCheckoutIntent;
-    liveVisionRef.current = liveVisionSession;
+    useEffect(() => {
+        activeCheckoutRef.current = activeCheckoutIntent;
+        liveVisionRef.current = liveVisionSession;
+    }, [activeCheckoutIntent, liveVisionSession]);
 
     // Host SDK Bridge instance
     const bridge = useMemo(() => {

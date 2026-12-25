@@ -136,6 +136,7 @@ export const es = {
         quality: "Calidad del Enlace Mesh",
     },
     chat: {
+        publish_poll: "Publicar Encuesta",
         type_message: "Escribe un mensaje cifrado...",
         send_btn: "Enviar",
         voice_note: "Nota de voz",
@@ -1099,6 +1100,7 @@ export const es = {
     },
 
     tactical_hubs: {
+        tool_sovereign_economy: "Economía Soberana",
         hub1_title: "Comunicaciones & Malla",
         hub1_desc: "Canales públicos, mensajería de escuadrón, pizarras tácticas y transmisiones.",
         hub1_badge: "7 MÓDULOS",
@@ -1484,6 +1486,9 @@ export const es = {
     },
 
     chat_modals: {
+        read_by_me_title: "Leído",
+        delivered_to_me_title: "Recibido",
+        sent_by_peer_title: "Enviado por contacto",
         you: "Tú",
         online_mesh_link: "En línea • Enlace Malla",
         confirm_block_contact: "¿Estás seguro de que deseas bloquear a {name}? No recibirás más mensajes de este contacto.",
@@ -1587,6 +1592,7 @@ export const es = {
         send_btn: "Enviar",
     },
     message_info: {
+        read_by_me: "Leído en este dispositivo",
         read_recently: "Leído recientemente",
         encrypted_image: "📷 [Imagen cifrada]",
         p2p_voice_note: "🎙️ [Nota de voz P2P]",

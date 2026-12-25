@@ -138,6 +138,7 @@ export const qu: I18nSchema = {
         quality: "Mesh T'inkip Allin Kaynin",
     },
     chat: {
+        publish_poll: "Tapukuyta lluqsichiy",
         type_message: "Pakasqa willakuyta qillqay...",
         send_btn: "Kachay",
         voice_note: "Kunka willay",
@@ -1101,6 +1102,7 @@ export const qu: I18nSchema = {
     },
 
     tactical_hubs: {
+        tool_sovereign_economy: "Kikimanta Kullki Kamachiy",
         hub1_title: "1. Willanakuy & T'aqakuna",
         hub1_desc: "Double Ratchet P2P rimaykuna, SenderKeys, # Canalkuna, Pirqa, LoRa, Canvas",
         hub1_badge: "P2P E2E",
@@ -1486,6 +1488,9 @@ export const qu: I18nSchema = {
     },
 
     chat_modals: {
+        read_by_me_title: "Ñawinchasqa",
+        delivered_to_me_title: "Chaskisqa",
+        sent_by_peer_title: "Masiypa apachisqan",
         you: "You",
         online_mesh_link: "Online • Mesh Link",
         confirm_block_contact: "Block {name}? They will not be able to send messages or request links.",
@@ -1589,6 +1594,7 @@ export const qu: I18nSchema = {
         send_btn: "Kachay",
     },
     message_info: {
+        read_by_me: "Kay q'illaypi ñawinchasqa",
         read_recently: "Chayllaraq ñawinchasqa",
         encrypted_image: "📷 [Pakasqa rikch'a]",
         p2p_voice_note: "🎙️ [P2P kunka willay]",

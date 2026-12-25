@@ -138,6 +138,7 @@ export const en: I18nSchema = {
         quality: "Mesh Link Quality",
     },
     chat: {
+        publish_poll: "Publish Poll",
         type_message: "Type an encrypted message...",
         send_btn: "Send",
         voice_note: "Voice note",
@@ -1101,6 +1102,7 @@ export const en: I18nSchema = {
     },
 
     tactical_hubs: {
+        tool_sovereign_economy: "Sovereign Economy",
         hub1_title: "Comms & Mesh",
         hub1_desc: "Public channels, squad messaging, tactical canvases, and streams.",
         hub1_badge: "7 MODULES",
@@ -1486,6 +1488,9 @@ export const en: I18nSchema = {
     },
 
     chat_modals: {
+        read_by_me_title: "Read",
+        delivered_to_me_title: "Delivered",
+        sent_by_peer_title: "Sent by contact",
         you: "You",
         online_mesh_link: "Online • Mesh Link",
         confirm_block_contact: "Are you sure you want to block {name}? You will no longer receive messages from this contact.",
@@ -1589,6 +1594,7 @@ export const en: I18nSchema = {
         send_btn: "Send",
     },
     message_info: {
+        read_by_me: "Read on this device",
         read_recently: "Read recently",
         encrypted_image: "📷 [Encrypted image]",
         p2p_voice_note: "🎙️ [P2P voice note]",
