@@ -113,7 +113,7 @@ const totalTests = 6;
     passedTests++;
 }
 
-// Test 6: Verificación de Moderación Guardian en Canales Públicos (channels.ts & red_mobile/src/api.rs)
+// Test 6: Verificación de Moderación Guardian en Canales Públicos (channels.ts & red_mobile/src/api/)
 {
     const channelsPath = path.join(__dirname, '../src/api/channels.ts');
     const content = fs.readFileSync(channelsPath, 'utf8');
@@ -121,9 +121,13 @@ const totalTests = 6;
     assert.ok(content.includes('GuardianEngine.evaluateTextAsync(payload.content)'), 'channels.ts debe pre-evaluar mensajes de canal con Guardian');
     assert.ok(content.includes('throw new Error(`⛔ RED Guardian:'), 'channels.ts debe abortar la publicación si no está permitida');
 
-    const mobileApiPath = path.join(__dirname, '../../../red_mobile/src/api.rs');
-    const mobileContent = fs.readFileSync(mobileApiPath, 'utf8');
-    assert.ok(mobileContent.includes('state.guardian_engine.analyze_text(&req.content)'), 'red_mobile/src/api.rs debe moderar handle_post_channel_message');
+    const mobileApiDir = path.join(__dirname, '../../../red_mobile/src/api');
+    const mobileContent = fs.readdirSync(mobileApiDir)
+        .filter((f) => f.endsWith('.rs'))
+        .sort()
+        .map((f) => fs.readFileSync(path.join(mobileApiDir, f), 'utf8'))
+        .join('\n');
+    assert.ok(mobileContent.includes('state.guardian_engine.analyze_text(&req.content)'), 'red_mobile/src/api/ debe moderar handle_post_channel_message');
 
     console.log('✓ Test 6 PASÓ: Moderación Guardian activa en canales públicos tanto en cliente como en nodo móvil.');
     passedTests++;

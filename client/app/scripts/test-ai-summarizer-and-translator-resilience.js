@@ -30,24 +30,32 @@ const totalTests = 5;
     passedTests++;
 }
 
-// Test 3: Verificación de Endpoints en Desktop Node (node/src/api.rs)
-{
-    const nodeApiPath = path.join(__dirname, '../../../node/src/api.rs');
-    const content = fs.readFileSync(nodeApiPath, 'utf8');
+function readRustDir(dirPath) {
+    return fs.readdirSync(dirPath)
+        .filter((f) => f.endsWith('.rs'))
+        .sort()
+        .map((f) => fs.readFileSync(path.join(dirPath, f), 'utf8'))
+        .join('\n');
+}
 
-    assert.ok(content.includes('.route("/api/ai/summarize", post(handle_ai_summarize_channel))'), 'node/src/api.rs debe enrutar /api/ai/summarize');
-    assert.ok(content.includes('.route("/api/ai/translate", post(handle_ai_translate_text))'), 'node/src/api.rs debe enrutar /api/ai/translate');
+// Test 3: Verificación de Endpoints en Desktop Node (node/src/api/)
+{
+    const nodeApiDir = path.join(__dirname, '../../../node/src/api');
+    const content = readRustDir(nodeApiDir);
+
+    assert.ok(content.includes('.route("/api/ai/summarize", post(handle_ai_summarize_channel))'), 'node/src/api/ debe enrutar /api/ai/summarize');
+    assert.ok(content.includes('.route("/api/ai/translate", post(handle_ai_translate_text))'), 'node/src/api/ debe enrutar /api/ai/translate');
     console.log('✓ Test 3 PASÓ: Endpoints nativos de resumen y traducción activos en daemon desktop.');
     passedTests++;
 }
 
-// Test 4: Verificación de Endpoints en Mobile Node (red_mobile/src/api.rs)
+// Test 4: Verificación de Endpoints en Mobile Node (red_mobile/src/api/)
 {
-    const mobileApiPath = path.join(__dirname, '../../../red_mobile/src/api.rs');
-    const content = fs.readFileSync(mobileApiPath, 'utf8');
+    const mobileApiDir = path.join(__dirname, '../../../red_mobile/src/api');
+    const content = readRustDir(mobileApiDir);
 
-    assert.ok(content.includes('.route("/api/ai/summarize"'), 'red_mobile/src/api.rs debe enrutar /api/ai/summarize');
-    assert.ok(content.includes('.route("/api/ai/translate"'), 'red_mobile/src/api.rs debe enrutar /api/ai/translate');
+    assert.ok(content.includes('.route("/api/ai/summarize"'), 'red_mobile/src/api/ debe enrutar /api/ai/summarize');
+    assert.ok(content.includes('.route("/api/ai/translate"'), 'red_mobile/src/api/ debe enrutar /api/ai/translate');
     console.log('✓ Test 4 PASÓ: Endpoints nativos de resumen y traducción activos en daemon móvil.');
     passedTests++;
 }

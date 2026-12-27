@@ -104,15 +104,19 @@ runTest("6. bluetoothTransport.ts: Normalización dual MAC (Android) y UUID (iOS
 // ── Test 7: Backend Rust Zero-Trust Auth & Constant Time Verification ─────────
 runTest("7. Backend Rust (node & red_mobile): Verificación en tiempo constante y CORS blindado", () => {
     const nodeAuthPath = path.resolve(__dirname, '../../../node/src/auth.rs');
-    const mobileApiPath = path.resolve(__dirname, '../../../red_mobile/src/api.rs');
+    const mobileApiDir = path.resolve(__dirname, '../../../red_mobile/src/api');
     
     const nodeAuth = fs.readFileSync(nodeAuthPath, 'utf8');
-    const mobileApi = fs.readFileSync(mobileApiPath, 'utf8');
+    const mobileApi = fs.readdirSync(mobileApiDir)
+        .filter((f) => f.endsWith('.rs'))
+        .sort()
+        .map((f) => fs.readFileSync(path.join(mobileApiDir, f), 'utf8'))
+        .join('\n');
     
     assert(nodeAuth.includes("ConstantTimeEq") || nodeAuth.includes("subtle"), "node/src/auth.rs debe usar comparación en tiempo constante");
-    assert(mobileApi.includes("ConstantTimeEq") || mobileApi.includes("subtle"), "red_mobile/src/api.rs debe usar comparación en tiempo constante");
-    assert(!mobileApi.includes("CorsLayer::permissive()"), "red_mobile/src/api.rs no debe usar CorsLayer::permissive()");
-    assert(!mobileApi.includes("x-forwarded-for"), "red_mobile/src/api.rs no debe confiar en x-forwarded-for para bypass de loopback");
+    assert(mobileApi.includes("ConstantTimeEq") || mobileApi.includes("subtle"), "red_mobile/src/api/ debe usar comparación en tiempo constante");
+    assert(!mobileApi.includes("CorsLayer::permissive()"), "red_mobile/src/api/ no debe usar CorsLayer::permissive()");
+    assert(!mobileApi.includes("x-forwarded-for"), "red_mobile/src/api/ no debe confiar en x-forwarded-for para bypass de loopback");
 });
 
 // ── Test 8: Gobernanza Niveles 9-13 en archivos maestros ───────────────────────

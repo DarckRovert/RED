@@ -80,7 +80,7 @@ export const LandingUseCasesAndArchitecture: React.FC<LandingUseCasesAndArchitec
             desc: "Motor autónomo de alto rendimiento compilado con Android NDK aarch64. Aloja el servidor HTTP/SSE local en 127.0.0.1:7333, la base de datos transaccional ACID embebida Sled y el enrutador Gossip con deduplicación BLAKE3.",
             color: "#FF3355",
             icon: "⚡",
-            files: "red_mobile/src/api.rs • red_core/src/router.rs • sled::Db • pqcrypto_kyber"
+            files: "red_mobile/src/api/ • red_core/src/router.rs • sled::Db • pqcrypto_kyber"
         },
         {
             layer: "CAPA 1",
