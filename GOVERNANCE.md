@@ -800,7 +800,7 @@ ON RELEASE TAG:
 - Los documentos legales web (`terms.html`, `privacy.html`, `credits.html`) residen simultáneamente en tres destinos operativos:
   1. **Raíz (`./`):** Respaldo canónico y portal GitHub Pages companion.
   2. **SPA Next.js (`client/app/public/`):** Activos estáticos públicos para desarrollo local y cliente web.
-  3. **Servidor Rust Axum (`node/src/web/`):** Embebidos físicamente en el binario `red-node` mediante `include_str!()` en `api.rs`.
+  3. **Servidor Rust Axum (`node/src/web/`):** Embebidos físicamente en el binario `red-node` mediante `include_str!()` en `node/src/api/mod.rs`.
 - **Prohibición de Edición Dispersa**: Queda estrictamente prohibido editar manualmente los archivos satélite de `public/` o `node/src/web/`. La raíz es el origen canónico; el script `scripts/bump_version.js` replica los cambios atómicamente.
 - **Verificación Automatizada de Paridad 100%**: Tanto `scripts/pre_build_check.js` como `client/app/scripts/check_release_integrity.js` comprueban la igualdad bit-a-bit entre los tres destinos. Cualquier discrepancia aborta inmediatamente el pipeline de compilación y release.
 

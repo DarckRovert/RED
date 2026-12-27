@@ -23,7 +23,7 @@ Este espacio de trabajo se rige estrictamente bajo el documento maestro `GOVERNA
 3. **Nivel 2 - SSOT de Protocolo & Cero Duplicación Backend**:
    - **Single Source of Truth**: Todos los modelos de datos, structs de red, DTOs y enums de comunicación P2P (AMBER, SOS, Clima, Canales, Social, Guardian, Audio, Efímeros, Proximidad, Batería, Sanitizador, Chunker, IA Copilot) DEBEN residir exclusivamente en `core/src/protocol/tactical.rs`.
    - **Prohibición de Duplicación**: Queda estrictamente prohibido redefinir structs duplicados en `node/src/` o `red_mobile/src/`. Ambos crates deben re-exportar e importar directamente desde `red_core::protocol::tactical`.
-   - **Aislamiento de Plataforma**: `node` conserva su almacenamiento persistente en disco (`sled::Db`) y CLI `main.rs`, mientras que `red_mobile` conserva su almacenamiento liviano en RAM (`RwLock<HashMap>`) y su puente JNI C-ABI intacto.
+   - **Aislamiento de Plataforma**: `node` conserva su almacenamiento persistente en disco (`sled::Db`) y CLI `main.rs` (API modularizada en `node/src/api/` — `5` submódulos: `mod.rs`, `types.rs`, `messaging.rs`, `mesh_infra.rs`, `sovereign_ai.rs`), mientras que `red_mobile` conserva su almacenamiento liviano en RAM (`RwLock<HashMap>`) y su puente JNI C-ABI intacto (API modularizada en `red_mobile/src/api/` — `6` submódulos: `mod.rs`, `types.rs`, `core_handlers.rs`, `async_wrappers.rs`, `business_ai.rs`, `tactical.rs`).
 
 4. **Nivel 3 - Criptografía Post-Cuántica & Seguridad**:
    - `ML-KEM-768` SIEMPRE en modo híbrido con `X25519`.
@@ -98,6 +98,6 @@ Este espacio de trabajo se rige estrictamente bajo el documento maestro `GOVERNA
     - **Ecosistema Web de 3 Destinos (Triple-Mirror Serving Architecture)**: Los documentos legales web (`terms.html`, `privacy.html`, `credits.html`) residen simultáneamente en:
       1. Raíz (`./`): Servido como respaldo canónico y GitHub Pages companion.
       2. SPA Next.js (`client/app/public/`): Servido en desarrollo local y cliente web.
-      3. Servidor Rust Axum (`node/src/web/`): Embebido físicamente en el binario `red-node` mediante `include_str!()` en `api.rs`.
+      3. Servidor Rust Axum (`node/src/web/`): Embebido físicamente en el binario `red-node` mediante `include_str!()` en `node/src/api/mod.rs`.
     - **Prohibición de Edición Dispersa**: Queda estrictamente prohibido editar manualmente los archivos satélite de `public/` o `node/src/web/`. La raíz es el origen canónico; el script `scripts/bump_version.js` replica los cambios automáticamente.
     - **Verificación Automatizada de Paridad 100%**: Tanto `scripts/pre_build_check.js` como `client/app/scripts/check_release_integrity.js` comprueban la igualdad bit-a-bit entre los tres destinos. Cualquier discrepancia aborta inmediatamente el pipeline.
