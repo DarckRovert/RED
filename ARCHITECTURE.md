@@ -440,6 +440,7 @@ graph TD
 |---|---|---|---|
 | **`red_core`** | Rust (1.80+) | SSOT de modelos de protocolo táctico (`red_core::protocol::tactical`), criptografía post-cuántica (ML-KEM-768), enrutamiento mesh, identidades soberanas. | [core/](core/) |
 | **`red_mobile`** | Rust + JNI | Biblioteca dinámica nativa (`libred_mobile.so`) para Android con servidor Axum embebido en loopback estricto. | [red_mobile/](red_mobile/) |
+| **`client/app/android`** | Java / Capacitor | Servicios Android nativos incluyendo captura de audio en segundo plano opt-in (`RedAudioCaptureService.java` / `RedAudioCapturePlugin.java` / `RedSDKBridge.ts`, aislada de `RedNodeService`, `START_NOT_STICKY`, cifrado AES-256-GCM vía `AndroidKeyStore`, y guardas de batería, tiempo, silencio, disco y Wi-Fi). | [client/app/android/](client/app/android/) |
 | **`red_node`** | Rust | Binario ejecutable de escritorio (`red-node.exe`) con CLI, nodo validador PoS y servidor local REST/SSE. | [node/](node/) |
 | **`red_blockchain`** | Rust | Libro mayor distribuido, consenso Proof-of-Stake, validadores, árboles de Merkle y mempool de transacciones. | [blockchain/](blockchain/) |
 | **`client/app`** | Next.js 16 + React 19 | Interfaz táctica SPA (65 modales tácticos, Vivarium Biocibernético 3D, Hábitat Digital In-Silico), Zustand Slices modulares, WebAuthn Passkeys, Capacitor bridge, LoRa TDMA Engine, Conectoma MaleCNS y Kuramoto Sync. | [client/app/](client/app/) |

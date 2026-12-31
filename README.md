@@ -291,6 +291,7 @@ pio run -e heltec_wifi_lora_32_v3 -t upload
 ```
 
 ### 5. Compilación Nativa y Empaquetado APK
+> **Nota:** La compilación Android incluye el servicio opt-in de captura de audio en segundo plano (`RedAudioCaptureService` / `RedAudioCapturePlugin`), aislado de `RedNodeService` (`START_NOT_STICKY`, cifrado AES-256-GCM vía `AndroidKeyStore`, y guardas de batería, duración, silencio, espacio en disco y Wi-Fi).
 ```bash
 # Sincronizar plugins de Capacitor
 npx cap sync android
