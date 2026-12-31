@@ -30,6 +30,7 @@ import android.security.keystore.KeyProperties;
 import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -117,7 +118,12 @@ public class RedAudioCaptureService extends Service {
                 }
             }
         };
-        registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        ContextCompat.registerReceiver(
+                this,
+                batteryReceiver,
+                new IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+        );
     }
 
     @Override
@@ -135,6 +141,7 @@ public class RedAudioCaptureService extends Service {
         if (ACTION_PAUSE.equals(action)) {
             userPaused.set(true);
             sPaused = true;
+            lastSpeechMs = System.currentTimeMillis();
             releaseWakeLock();
             updateNotification("En pausa — micrófono liberado");
             return START_NOT_STICKY;
@@ -142,6 +149,7 @@ public class RedAudioCaptureService extends Service {
         if (ACTION_RESUME.equals(action)) {
             userPaused.set(false);
             sPaused = focusPaused.get();
+            lastSpeechMs = System.currentTimeMillis();
             if (!sPaused) acquireWakeLock();
             updateNotification(sPaused ? "En pausa por llamada" : buildStatusText());
             return START_NOT_STICKY;
@@ -231,11 +239,8 @@ public class RedAudioCaptureService extends Service {
                         sLastReason = "max_duration";
                         break;
                     }
-                    if ((now - lastSpeechMs) >= silenceStopMinutes * 60_000L) {
-                        sLastReason = "silence_timeout";
-                        break;
-                    }
                     if (userPaused.get() || focusPaused.get()) {
+                        lastSpeechMs = now;
                         try {
                             if (recorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
                                 recorder.stop();
@@ -244,12 +249,17 @@ public class RedAudioCaptureService extends Service {
                         Thread.sleep(250L);
                         continue;
                     } else if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                        lastSpeechMs = now;
                         try {
                             recorder.startRecording();
                         } catch (Exception ignored) {
                             Thread.sleep(300L);
                             continue;
                         }
+                    }
+                    if ((now - lastSpeechMs) >= silenceStopMinutes * 60_000L) {
+                        sLastReason = "silence_timeout";
+                        break;
                     }
 
                     int n = recorder.read(readBuf, 0, readBuf.length);
@@ -282,6 +292,13 @@ public class RedAudioCaptureService extends Service {
                         }
                         persistEncodedEncryptedBlock(pcm, bStart, bEnd);
                         updateNotification(buildStatusText());
+                    }
+                }
+                // Flush final del bloque remanente al detener (no perder últimos 1-7.9 s de habla).
+                if (blockOut.size() >= 3200 && hasEnoughDiskSpace()) {
+                    double remRms = (sampleCount > 0) ? Math.sqrt((double) sumSquares / sampleCount) / 32768.0 : 0.0;
+                    if (remRms >= SILENCE_RMS_THRESHOLD) {
+                        persistEncodedEncryptedBlock(blockOut.toByteArray(), blockStartMs, System.currentTimeMillis());
                     }
                 }
             } catch (InterruptedException ignored) {
@@ -500,10 +517,12 @@ public class RedAudioCaptureService extends Service {
             if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT || change == AudioManager.AUDIOFOCUS_LOSS) {
                 focusPaused.set(true);
                 sPaused = true;
+                lastSpeechMs = System.currentTimeMillis();
                 updateNotification("En pausa por llamada/audio");
             } else if (change == AudioManager.AUDIOFOCUS_GAIN && !userPaused.get()) {
                 focusPaused.set(false);
                 sPaused = false;
+                lastSpeechMs = System.currentTimeMillis();
                 updateNotification(buildStatusText());
             }
         };

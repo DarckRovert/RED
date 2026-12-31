@@ -4,6 +4,9 @@ import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
@@ -18,6 +21,8 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -29,7 +34,13 @@ import java.util.List;
 /**
  * Generic Capacitor bridge for opt-in background microphone capture.
  */
-@CapacitorPlugin(name = "RedAudioCapture")
+@CapacitorPlugin(
+        name = "RedAudioCapture",
+        permissions = {
+                @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }),
+                @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS })
+        }
+)
 public class RedAudioCapturePlugin extends Plugin {
     private static final String CHUNKS_ROOT_NAME = "audio_chunks";
 
@@ -47,6 +58,39 @@ public class RedAudioCapturePlugin extends Plugin {
         ret.put("microphone", mic);
         ret.put("notifications", notif);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestCapturePermissions(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissionForAliases(new String[]{"microphone", "notifications"}, call, "permissionsCallback");
+        } else {
+            requestPermissionForAliases(new String[]{"microphone"}, call, "permissionsCallback");
+        }
+    }
+
+    @PermissionCallback
+    private void permissionsCallback(PluginCall call) {
+        checkPermissions(call);
+    }
+
+    @PluginMethod
+    public void isOnWifi(PluginCall call) {
+        boolean wifi = false;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                Network active = cm.getActiveNetwork();
+                NetworkCapabilities caps = active != null ? cm.getNetworkCapabilities(active) : null;
+                if (caps != null) {
+                    wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                            || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+                }
+            }
+        } catch (Exception ignored) {
+            wifi = false;
+        }
+        call.resolve(new JSObject().put("wifi", wifi));
     }
 
     @PluginMethod

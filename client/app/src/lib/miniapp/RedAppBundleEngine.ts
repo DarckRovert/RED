@@ -185,6 +185,9 @@ export class RedAppBundleEngine {
             getAudioCaptureStatus: () => call('media.getAudioCaptureStatus', {}),
             drainPendingAudioChunks: (options) => call('media.drainPendingAudioChunks', options || {}),
             ackAudioChunk: (options) => call('media.ackAudioChunk', options || {}),
+            checkAudioPermissions: () => call('media.checkAudioPermissions', {}),
+            requestAudioPermissions: () => call('media.requestAudioPermissions', {}),
+            isOnWifi: () => call('media.isOnWifi', {}),
             pickFile: (options) => call('media.pickFile', options || {}),
             openLiveVisionSession: (options, onTurn, onClose) => {
                 const turnEvt = 'media.visionTurn';

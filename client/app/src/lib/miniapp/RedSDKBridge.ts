@@ -1119,6 +1119,33 @@ export class RedSDKBridge {
                 return { acked: false };
             }
 
+            case 'media.checkAudioPermissions': {
+                const { Capacitor, registerPlugin } = await import('@capacitor/core');
+                if (Capacitor.isNativePlatform()) {
+                    const nativeCap = registerPlugin<any>('RedAudioCapture');
+                    return await nativeCap.checkPermissions();
+                }
+                return { microphone: true, notifications: true };
+            }
+
+            case 'media.requestAudioPermissions': {
+                const { Capacitor, registerPlugin } = await import('@capacitor/core');
+                if (Capacitor.isNativePlatform()) {
+                    const nativeCap = registerPlugin<any>('RedAudioCapture');
+                    return await nativeCap.requestCapturePermissions();
+                }
+                return { microphone: true, notifications: true };
+            }
+
+            case 'media.isOnWifi': {
+                const { Capacitor, registerPlugin } = await import('@capacitor/core');
+                if (Capacitor.isNativePlatform()) {
+                    const nativeCap = registerPlugin<any>('RedAudioCapture');
+                    return await nativeCap.isOnWifi();
+                }
+                return { wifi: true };
+            }
+
             case 'media.stopAudioCapture': {
                 if (this.nativeBackgroundAudioActive) {
                     try {
