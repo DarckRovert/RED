@@ -226,6 +226,7 @@ public class RedAudioCaptureService extends Service {
                 long blockStartMs = System.currentTimeMillis();
                 long sumSquares = 0L;
                 long sampleCount = 0L;
+                int consecutiveReadErrors = 0;
 
                 while (!stopRequested.get()) {
                     long now = System.currentTimeMillis();
@@ -241,6 +242,16 @@ public class RedAudioCaptureService extends Service {
                     }
                     if (userPaused.get() || focusPaused.get()) {
                         lastSpeechMs = now;
+                        if (blockOut.size() >= 3200 && hasEnoughDiskSpace()) {
+                            double pauseRms = (sampleCount > 0) ? Math.sqrt((double) sumSquares / sampleCount) / 32768.0 : 0.0;
+                            if (pauseRms >= SILENCE_RMS_THRESHOLD) {
+                                persistEncodedEncryptedBlock(blockOut.toByteArray(), blockStartMs, now);
+                            }
+                        }
+                        blockOut.reset();
+                        sumSquares = 0L;
+                        sampleCount = 0L;
+                        blockStartMs = now;
                         try {
                             if (recorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
                                 recorder.stop();
@@ -250,6 +261,7 @@ public class RedAudioCaptureService extends Service {
                         continue;
                     } else if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                         lastSpeechMs = now;
+                        blockStartMs = now;
                         try {
                             recorder.startRecording();
                         } catch (Exception ignored) {
@@ -264,12 +276,21 @@ public class RedAudioCaptureService extends Service {
 
                     int n = recorder.read(readBuf, 0, readBuf.length);
                     if (n > 0) {
+                        consecutiveReadErrors = 0;
                         blockOut.write(readBuf, 0, n);
                         for (int i = 0; i + 1 < n; i += 2) {
                             short s = (short) ((readBuf[i] & 0xFF) | (readBuf[i + 1] << 8));
                             sumSquares += (long) s * (long) s;
                             sampleCount++;
                         }
+                    } else if (n < 0) {
+                        consecutiveReadErrors++;
+                        Thread.sleep(150L);
+                        if (consecutiveReadErrors >= 10) {
+                            sLastReason = "mic_read_error";
+                            break;
+                        }
+                        continue;
                     }
                     if ((System.currentTimeMillis() - blockStartMs) >= windowMs && blockOut.size() > 0) {
                         double rms = (sampleCount > 0) ? Math.sqrt((double) sumSquares / sampleCount) / 32768.0 : 0.0;
@@ -375,8 +396,12 @@ public class RedAudioCaptureService extends Service {
             boolean inputDone = false;
             boolean outputDone = false;
             long ptsUs = 0L;
+            long encodeDeadlineMs = System.currentTimeMillis() + 15_000L;
 
             while (!outputDone) {
+                if (System.currentTimeMillis() > encodeDeadlineMs) {
+                    throw new java.io.IOException("AAC encoder timeout");
+                }
                 if (!inputDone) {
                     int inIdx = codec.dequeueInputBuffer(10_000L);
                     if (inIdx >= 0) {
@@ -461,7 +486,13 @@ public class RedAudioCaptureService extends Service {
     }
 
     public static byte[] decryptAesGcm(byte[] blob) throws Exception {
+        if (blob == null || blob.length < 29) {
+            throw new IllegalArgumentException("Corrupt encrypted audio block");
+        }
         int ivLen = blob[0] & 0xFF;
+        if (ivLen < 12 || ivLen > 16 || blob.length < 1 + ivLen + 16) {
+            throw new IllegalArgumentException("Invalid GCM IV length");
+        }
         byte[] iv = Arrays.copyOfRange(blob, 1, 1 + ivLen);
         byte[] ct = Arrays.copyOfRange(blob, 1 + ivLen, blob.length);
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");

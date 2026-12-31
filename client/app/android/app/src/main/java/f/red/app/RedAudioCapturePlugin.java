@@ -139,7 +139,12 @@ public class RedAudioCapturePlugin extends Plugin {
         intent.putExtra("maxMinutes", call.getInt("maxMinutes", 60));
         intent.putExtra("minBatteryPct", call.getInt("minBatteryPct", 15));
         intent.putExtra("silenceStopMinutes", call.getInt("silenceStopMinutes", 10));
-        ContextCompat.startForegroundService(ctx, intent);
+        try {
+            ContextCompat.startForegroundService(ctx, intent);
+        } catch (Exception exc) {
+            call.reject("No se pudo iniciar el servicio de audio en segundo plano.");
+            return;
+        }
         JSObject ret = new JSObject();
         ret.put("started", true);
         ret.put("sessionId", sid);
@@ -149,25 +154,51 @@ public class RedAudioCapturePlugin extends Plugin {
 
     @PluginMethod
     public void pauseCapture(PluginCall call) {
+        if (!RedAudioCaptureService.sRunning) {
+            call.resolve(new JSObject().put("paused", false));
+            return;
+        }
         Intent intent = new Intent(getContext(), RedAudioCaptureService.class);
         intent.setAction(RedAudioCaptureService.ACTION_PAUSE);
-        getContext().startService(intent);
-        call.resolve(new JSObject().put("paused", true));
+        try {
+            getContext().startService(intent);
+            call.resolve(new JSObject().put("paused", true));
+        } catch (Exception exc) {
+            call.reject("No se pudo pausar el servicio de audio.");
+        }
     }
 
     @PluginMethod
     public void resumeCapture(PluginCall call) {
+        if (!RedAudioCaptureService.sRunning) {
+            call.resolve(new JSObject().put("resumed", false));
+            return;
+        }
         Intent intent = new Intent(getContext(), RedAudioCaptureService.class);
         intent.setAction(RedAudioCaptureService.ACTION_RESUME);
-        getContext().startService(intent);
-        call.resolve(new JSObject().put("resumed", true));
+        try {
+            getContext().startService(intent);
+            call.resolve(new JSObject().put("resumed", true));
+        } catch (Exception exc) {
+            call.reject("No se pudo reanudar el servicio de audio.");
+        }
     }
 
     @PluginMethod
     public void stopCapture(PluginCall call) {
+        if (!RedAudioCaptureService.sRunning) {
+            call.resolve(new JSObject().put("stopped", true));
+            return;
+        }
         Intent intent = new Intent(getContext(), RedAudioCaptureService.class);
         intent.setAction(RedAudioCaptureService.ACTION_STOP);
-        getContext().startService(intent);
+        try {
+            getContext().startService(intent);
+        } catch (Exception exc) {
+            try {
+                getContext().stopService(new Intent(getContext(), RedAudioCaptureService.class));
+            } catch (Exception ignored) {}
+        }
         call.resolve(new JSObject().put("stopped", true));
     }
 

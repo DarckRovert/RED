@@ -1078,7 +1078,9 @@ export class RedSDKBridge {
                 const { Capacitor, registerPlugin } = await import('@capacitor/core');
                 if (Capacitor.isNativePlatform()) {
                     const nativeCap = registerPlugin<any>('RedAudioCapture');
-                    return await nativeCap.getStatus();
+                    const st = await nativeCap.getStatus();
+                    this.nativeBackgroundAudioActive = Boolean(st?.running);
+                    return st;
                 }
                 return {
                     running: Boolean(this.audioRecorder && this.audioRecorder.state === 'recording'),
@@ -1147,16 +1149,14 @@ export class RedSDKBridge {
             }
 
             case 'media.stopAudioCapture': {
-                if (this.nativeBackgroundAudioActive) {
-                    try {
-                        const { Capacitor, registerPlugin } = await import('@capacitor/core');
-                        if (Capacitor.isNativePlatform()) {
-                            const nativeCap = registerPlugin<any>('RedAudioCapture');
-                            await nativeCap.stopCapture();
-                        }
-                    } catch {}
-                    this.nativeBackgroundAudioActive = false;
-                }
+                try {
+                    const { Capacitor, registerPlugin } = await import('@capacitor/core');
+                    if (Capacitor.isNativePlatform()) {
+                        const nativeCap = registerPlugin<any>('RedAudioCapture');
+                        await nativeCap.stopCapture();
+                    }
+                } catch {}
+                this.nativeBackgroundAudioActive = false;
                 await this.stopAudioCaptureInternal();
                 return { stopped: true, seq: this.audioSeq };
             }
