@@ -316,21 +316,17 @@ export class WifiDirectTransport {
         if (forceIceRestart) {
             for (const [peerId, pc] of this.peerConnections) {
                 try {
-                    if (pc.signalingState !== 'closed') {
+                    if (
+                        pc.signalingState === 'stable' &&
+                        !this.isMakingOffer.get(peerId)
+                    ) {
                         console.log(`[WebRtcTransport] Triggering ICE restart for peer ${peerId.slice(0, 8)}`);
                         if (typeof pc.restartIce === 'function') {
-                            pc.restartIce();
+                            try {
+                                pc.restartIce();
+                            } catch {}
                         }
-                        const offer = await pc.createOffer({ iceRestart: true });
-                        await pc.setLocalDescription(offer);
-                        const sigPayload = {
-                            type: 'offer',
-                            targetPeerId: peerId,
-                            sdp: offer,
-                        };
-                        this.sendWs(sigPayload);
-                        blindRelay.sendSignaling(peerId, sigPayload);
-                        mqttRelay.sendSignaling(peerId, sigPayload);
+                        await this.createOffer(peerId, true);
                     }
                 } catch (err) {
                     console.warn(`[WebRtcTransport] ICE restart failed for peer ${peerId.slice(0, 8)}:`, err);
@@ -576,6 +572,8 @@ export class WifiDirectTransport {
     }
 
     private isMakingOffer: Map<string, boolean> = new Map();
+    private lastRemoteOfferSdp: Map<string, string> = new Map();
+    private lastRemoteAnswerSdp: Map<string, string> = new Map();
 
     private isPolite(peerId: string): boolean {
         const myClean = (this.myId || '').trim().replace(/^did:red:/i, '').toLowerCase();
@@ -589,7 +587,7 @@ export class WifiDirectTransport {
     public restartAllIce(): void {
         console.log('[WebRtcTransport] Network switch detected — triggering fast ICE Restart on all peer connections');
         for (const [peerId, pc] of this.peerConnections) {
-            if (pc && pc.signalingState !== 'closed') {
+            if (pc && pc.signalingState === 'stable' && !this.isMakingOffer.get(peerId)) {
                 if (typeof (pc as any).restartIce === 'function') {
                     try {
                         (pc as any).restartIce();
@@ -601,16 +599,24 @@ export class WifiDirectTransport {
     }
 
     public async createOffer(peerId: string, iceRestart = false): Promise<void> {
+        if (this.isMakingOffer.get(peerId)) return;
         try {
             this.isMakingOffer.set(peerId, true);
             const pc = this.getOrCreatePeerConnection(peerId);
-            if (!this.dataChannels.has(peerId) || this.dataChannels.get(peerId)?.readyState === 'closed') {
+            if (pc.signalingState !== 'stable') return;
+            const existingChannel = this.dataChannels.get(peerId);
+            const canCreateInitialChannel =
+                !existingChannel ||
+                (existingChannel.readyState === 'closed' &&
+                    !pc.localDescription &&
+                    !pc.remoteDescription);
+            if (canCreateInitialChannel) {
                 const channel = pc.createDataChannel('red-mesh-data', { ordered: true });
                 this.setupDataChannel(peerId, channel);
             }
 
             const offer = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
-            if (pc.signalingState !== 'stable') return;
+            if (this.peerConnections.get(peerId) !== pc || pc.signalingState !== 'stable') return;
             await pc.setLocalDescription(offer);
 
             const sigPayload = {
@@ -629,7 +635,11 @@ export class WifiDirectTransport {
     }
 
     private async handleOffer(peerId: string, sdp: RTCSessionDescriptionInit) {
+        let cachedOfferSdp = false;
         try {
+            if (sdp?.sdp && this.lastRemoteOfferSdp.get(peerId) === sdp.sdp) {
+                return;
+            }
             const pc = this.getOrCreatePeerConnection(peerId);
             const isOfferCollision = Boolean(this.isMakingOffer.get(peerId)) || pc.signalingState !== 'stable';
             
@@ -643,6 +653,10 @@ export class WifiDirectTransport {
                 await pc.setLocalDescription({ type: 'rollback' } as any).catch(() => {});
             }
 
+            if (sdp?.sdp) {
+                this.lastRemoteOfferSdp.set(peerId, sdp.sdp);
+                cachedOfferSdp = true;
+            }
             await pc.setRemoteDescription(new RTCSessionDescription(sdp));
 
             // Process any pending ICE candidates queued before remote description was set
@@ -654,7 +668,13 @@ export class WifiDirectTransport {
                 this.pendingCandidates.delete(peerId);
             }
 
+            if (this.peerConnections.get(peerId) !== pc || pc.signalingState !== 'have-remote-offer') {
+                return;
+            }
             const answer = await pc.createAnswer();
+            if (this.peerConnections.get(peerId) !== pc || pc.signalingState !== 'have-remote-offer') {
+                return;
+            }
             await pc.setLocalDescription(answer);
 
             const ansPayload = {
@@ -666,24 +686,39 @@ export class WifiDirectTransport {
             blindRelay.sendSignaling(peerId, ansPayload);
             mqttRelay.sendSignaling(peerId, ansPayload);
         } catch (err) {
+            if (cachedOfferSdp && sdp?.sdp && this.lastRemoteOfferSdp.get(peerId) === sdp.sdp) {
+                this.lastRemoteOfferSdp.delete(peerId);
+            }
             console.warn(`[WebRtcTransport] Failed to handle offer from ${peerId.slice(0, 8)}:`, err);
         }
     }
 
     private async handleAnswer(peerId: string, sdp: RTCSessionDescriptionInit) {
+        let cachedAnswerSdp = false;
         try {
             const pc = this.peerConnections.get(peerId);
-            if (pc && pc.signalingState !== 'closed') {
-                await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-                const pending = this.pendingCandidates.get(peerId);
-                if (pending && pending.length > 0) {
-                    for (const candidate of pending) {
-                        await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
-                    }
-                    this.pendingCandidates.delete(peerId);
+            if (!pc || pc.signalingState !== 'have-local-offer') {
+                return;
+            }
+            if (sdp?.sdp && this.lastRemoteAnswerSdp.get(peerId) === sdp.sdp) {
+                return;
+            }
+            if (sdp?.sdp) {
+                this.lastRemoteAnswerSdp.set(peerId, sdp.sdp);
+                cachedAnswerSdp = true;
+            }
+            await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+            const pending = this.pendingCandidates.get(peerId);
+            if (pending && pending.length > 0) {
+                for (const candidate of pending) {
+                    await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
                 }
+                this.pendingCandidates.delete(peerId);
             }
         } catch (err) {
+            if (cachedAnswerSdp && sdp?.sdp && this.lastRemoteAnswerSdp.get(peerId) === sdp.sdp) {
+                this.lastRemoteAnswerSdp.delete(peerId);
+            }
             console.warn(`[WebRtcTransport] Failed to handle answer from ${peerId.slice(0, 8)}:`, err);
         }
     }
@@ -721,6 +756,8 @@ export class WifiDirectTransport {
         }
         this.pendingCandidates.delete(peerId);
         this.isMakingOffer.delete(peerId);
+        this.lastRemoteOfferSdp.delete(peerId);
+        this.lastRemoteAnswerSdp.delete(peerId);
     }
 
     private notifyMessageListeners(from: string, payload: Uint8Array) {
@@ -820,6 +857,9 @@ export class WifiDirectTransport {
         this.disconnectGraceTimers.forEach(timer => clearTimeout(timer));
         this.disconnectGraceTimers.clear();
         this.pendingCandidates.clear();
+        this.isMakingOffer.clear();
+        this.lastRemoteOfferSdp.clear();
+        this.lastRemoteAnswerSdp.clear();
         this.onlinePeers.clear();
         this.messageListeners = [];
         this.isConnecting = false;
