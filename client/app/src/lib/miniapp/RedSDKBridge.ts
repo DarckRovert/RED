@@ -85,6 +85,7 @@ export class RedSDKBridge {
     private audioStopFlushResolver: (() => void) | null = null;
     private stoppingRecorder: MediaRecorder | null = null;
     private audioSessionGen = 0;
+    private nativeBackgroundAudioActive = false;
     private destroyed = false;
 
     constructor(
@@ -1034,10 +1035,101 @@ export class RedSDKBridge {
                 this.requirePermission('microphone');
                 const windowMs = Math.max(3000, Math.min(20000, Number(params?.windowMs || 8000)));
                 this.audioMinBytes = Math.max(100, Number(params?.minBytes || 400));
+                if (params?.background === true) {
+                    const { Capacitor, registerPlugin } = await import('@capacitor/core');
+                    if (Capacitor.isNativePlatform()) {
+                        const nativeCap = registerPlugin<any>('RedAudioCapture');
+                        const res = await nativeCap.startCapture({
+                            sessionId: params?.sessionId ? String(params.sessionId) : '',
+                            windowMs,
+                            maxMinutes: Number(params?.maxMinutes || 60),
+                            minBatteryPct: Number(params?.minBatteryPct || 15),
+                            silenceStopMinutes: Number(params?.silenceStopMinutes || 10),
+                        });
+                        this.nativeBackgroundAudioActive = true;
+                        return res;
+                    }
+                }
                 return await this.startAudioCaptureInternal(windowMs);
             }
 
+            case 'media.pauseAudioCapture': {
+                this.requirePermission('microphone');
+                const { Capacitor, registerPlugin } = await import('@capacitor/core');
+                if (Capacitor.isNativePlatform()) {
+                    const nativeCap = registerPlugin<any>('RedAudioCapture');
+                    return await nativeCap.pauseCapture();
+                }
+                return { paused: false, unsupported: true };
+            }
+
+            case 'media.resumeAudioCapture': {
+                this.requirePermission('microphone');
+                const { Capacitor, registerPlugin } = await import('@capacitor/core');
+                if (Capacitor.isNativePlatform()) {
+                    const nativeCap = registerPlugin<any>('RedAudioCapture');
+                    return await nativeCap.resumeCapture();
+                }
+                return { resumed: false, unsupported: true };
+            }
+
+            case 'media.getAudioCaptureStatus': {
+                this.requirePermission('microphone');
+                const { Capacitor, registerPlugin } = await import('@capacitor/core');
+                if (Capacitor.isNativePlatform()) {
+                    const nativeCap = registerPlugin<any>('RedAudioCapture');
+                    return await nativeCap.getStatus();
+                }
+                return {
+                    running: Boolean(this.audioRecorder && this.audioRecorder.state === 'recording'),
+                    paused: false,
+                    seq: this.audioSeq,
+                    background: false,
+                };
+            }
+
+            case 'media.drainPendingAudioChunks': {
+                this.requirePermission('microphone');
+                const { Capacitor, registerPlugin } = await import('@capacitor/core');
+                if (Capacitor.isNativePlatform()) {
+                    const nativeCap = registerPlugin<any>('RedAudioCapture');
+                    if (params?.sessionId && params?.chunkName) {
+                        return await nativeCap.readChunkBase64({
+                            sessionId: String(params.sessionId),
+                            chunkName: String(params.chunkName),
+                        });
+                    }
+                    return await nativeCap.listPendingChunks({
+                        sessionId: params?.sessionId ? String(params.sessionId) : '',
+                    });
+                }
+                return { chunks: [] };
+            }
+
+            case 'media.ackAudioChunk': {
+                this.requirePermission('microphone');
+                const { Capacitor, registerPlugin } = await import('@capacitor/core');
+                if (Capacitor.isNativePlatform()) {
+                    const nativeCap = registerPlugin<any>('RedAudioCapture');
+                    return await nativeCap.ackChunk({
+                        sessionId: String(params?.sessionId || ''),
+                        chunkName: String(params?.chunkName || ''),
+                    });
+                }
+                return { acked: false };
+            }
+
             case 'media.stopAudioCapture': {
+                if (this.nativeBackgroundAudioActive) {
+                    try {
+                        const { Capacitor, registerPlugin } = await import('@capacitor/core');
+                        if (Capacitor.isNativePlatform()) {
+                            const nativeCap = registerPlugin<any>('RedAudioCapture');
+                            await nativeCap.stopCapture();
+                        }
+                    } catch {}
+                    this.nativeBackgroundAudioActive = false;
+                }
                 await this.stopAudioCaptureInternal();
                 return { stopped: true, seq: this.audioSeq };
             }
@@ -1296,7 +1388,9 @@ export class RedSDKBridge {
         this.destroyed = true;
         this.audioSessionGen += 1;
         this.stopSpeech();
-        this.stopAudioCaptureInternal().catch(() => {});
+        if (!this.nativeBackgroundAudioActive) {
+            this.stopAudioCaptureInternal().catch(() => {});
+        }
         if (this.liveVisionHandler) {
             try { this.liveVisionHandler.onCloseLiveVision(); } catch {}
         }
@@ -1363,6 +1457,10 @@ export class RedSDKBridge {
             createdAt: Number(record.createdAt || Date.now()),
         };
         if (typeof indexedDB === 'undefined') {
+            if (storedRec.encryptedPayload.length > 22000 && memoryOutbox.size >= 8) {
+                const oldest = memoryOutbox.keys().next().value;
+                if (oldest) memoryOutbox.delete(oldest);
+            }
             memoryOutbox.set(storedRec.key, storedRec);
             return;
         }

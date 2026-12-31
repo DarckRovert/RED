@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Special-use foreground service: required for emergency P2P mesh that doesn't fit standard categories -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -140,6 +141,13 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Emergency off-grid P2P mesh communication node (BLE + WebRTC + MQTT). Requires continuous background execution to relay encrypted messages in disaster or infrastructure-down scenarios where there is no internet connectivity." />
         </service>
+
+        <!-- Dedicated opt-in microphone capture service (never started by BootReceiver). -->
+        <service
+            android:name=".RedAudioCaptureService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Sovereign Shield: Native Call Screening Service (API 29+) -->
         <service

@@ -180,6 +180,11 @@ export class RedAppBundleEngine {
                 call('media.stopAudioCapture', {}).finally(() => {
                     eventListeners.delete('media.audioChunk');
                 }),
+            pauseAudioCapture: () => call('media.pauseAudioCapture', {}),
+            resumeAudioCapture: () => call('media.resumeAudioCapture', {}),
+            getAudioCaptureStatus: () => call('media.getAudioCaptureStatus', {}),
+            drainPendingAudioChunks: (options) => call('media.drainPendingAudioChunks', options || {}),
+            ackAudioChunk: (options) => call('media.ackAudioChunk', options || {}),
             pickFile: (options) => call('media.pickFile', options || {}),
             openLiveVisionSession: (options, onTurn, onClose) => {
                 const turnEvt = 'media.visionTurn';

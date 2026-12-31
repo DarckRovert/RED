@@ -30,6 +30,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(RedNodePlugin.class);
         registerPlugin(RedDisguisePlugin.class);
         registerPlugin(RedShieldPlugin.class);
+        registerPlugin(RedAudioCapturePlugin.class);
         super.onCreate(savedInstanceState);
         if ("vs".equals(BuildConfig.FLAVOR)) {
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
