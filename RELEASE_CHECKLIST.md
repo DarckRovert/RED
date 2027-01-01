@@ -7,7 +7,7 @@ Este documento define el protocolo formal de validación y control de calidad pr
 ## 🕒 1. Pre-Release (24 Horas Antes)
 
 ### Calidad de Código & Testing
-- [x] **Tests de Workspace Rust:** `cargo test --workspace` → **128/128 pasados** (0 errores, 0 fallos).
+- [x] **Tests de Workspace Rust:** `cargo test --workspace` → **131/131 pasados** (0 errores, 0 fallos).
 - [x] **Known-Answer Tests (KAT):** Vectores criptográficos deterministas en `tests/crypto_known_answer_tests.rs` → **6/6 PASS**.
 - [x] **Tests Criptográficos Avanzados:** `tests/crypto_tests.rs` → **6/6 PASS** (DH, ChaCha20, Double Ratchet, BLAKE3, Ed25519, ZK Merkle).
 - [x] **Tests de Integración E2E:** `tests/integration_tests.rs` → **17/17 PASS** (cripto, protocolo, identidad, storage, blockchain).
@@ -28,7 +28,7 @@ Este documento define el protocolo formal de validación y control de calidad pr
 - [x] `GOVERNANCE.md` → Sincronizado con reglas de pre-flight build hygiene y SSOT atómico.
 - [x] `CHANGELOG.md` → Entrada de v126.6.4 registrando SSE `?token=`, alias Disguise, FGS `onTimeout`, auth `blind_relay`/FEC/Onion/IPv6/voucher, singleton `RedNode`, CSP y `FLAG_SECURE`.
 - [x] `SHA256SUMS.txt` → Hash `E2EC047D76B5F09184B7C01C3C3CDE01C36677BA21CA96306FAD880056055B45` para `red-v126.6.4-release.apk` y `red-latest.apk`.
-- [x] **Integridad Canónica:** `node client/app/scripts/check_release_integrity.js --strict` ejecutado con **49/49 checks aprobados (100%)**.
+- [x] **Integridad Canónica:** `node client/app/scripts/check_release_integrity.js --strict` ejecutado con **50/50 checks aprobados (100%)**, `test:miniapps` **91/91** y `signaling/test_signaling.js` **PASS**.
 
 ### Higiene del Repositorio & Soberanía CI/CD
 - [x] **0 errores** de tipos TypeScript en la compilación de producción (`tsc --noEmit`).
