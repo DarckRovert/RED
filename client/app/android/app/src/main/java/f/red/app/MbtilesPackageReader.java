@@ -102,9 +102,12 @@ public class MbtilesPackageReader {
      */
     public synchronized byte[] getTile(int z, int x, int y) {
         if (!isOpen()) return null;
+        if (z < 0 || z > 28) return null;
+        long maxCoord = (1L << z) - 1L;
+        if (x < 0 || x > maxCoord || y < 0 || y > maxCoord) return null;
 
         // TMS coordinate translation
-        int tmsY = (1 << z) - 1 - y;
+        long tmsY = maxCoord - y;
 
         Cursor cursor = null;
         try {

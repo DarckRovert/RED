@@ -1122,6 +1122,7 @@ export class RedSDKBridge {
             }
 
             case 'media.checkAudioPermissions': {
+                this.requirePermission('microphone');
                 const { Capacitor, registerPlugin } = await import('@capacitor/core');
                 if (Capacitor.isNativePlatform()) {
                     const nativeCap = registerPlugin<any>('RedAudioCapture');
@@ -1131,6 +1132,7 @@ export class RedSDKBridge {
             }
 
             case 'media.requestAudioPermissions': {
+                this.requirePermission('microphone');
                 const { Capacitor, registerPlugin } = await import('@capacitor/core');
                 if (Capacitor.isNativePlatform()) {
                     const nativeCap = registerPlugin<any>('RedAudioCapture');
@@ -1149,6 +1151,7 @@ export class RedSDKBridge {
             }
 
             case 'media.stopAudioCapture': {
+                this.requirePermission('microphone');
                 try {
                     const { Capacitor, registerPlugin } = await import('@capacitor/core');
                     if (Capacitor.isNativePlatform()) {
@@ -1208,6 +1211,7 @@ export class RedSDKBridge {
             }
 
             case 'media.closeLiveVisionSession': {
+                this.requirePermission('camera');
                 this.stopSpeech();
                 if (this.liveVisionHandler) {
                     this.liveVisionHandler.onCloseLiveVision();

@@ -194,11 +194,35 @@ public class RedAudioCaptureService extends Service {
                 return START_NOT_STICKY;
             }
 
+            if (isBatteryTooLowUnplugged()) {
+                sLastReason = "battery_low";
+                sRunning = false;
+                sPaused = false;
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+
             requestAudioFocus();
             acquireWakeLock();
             startCaptureLoop();
         }
         return START_NOT_STICKY;
+    }
+
+    private boolean isBatteryTooLowUnplugged() {
+        try {
+            Intent bat = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bat == null) return false;
+            int level = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+            int scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+            int plugged = bat.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+            if (level >= 0 && scale > 0) {
+                currentBatteryPct = Math.round((level * 100f) / scale);
+                return plugged == 0 && currentBatteryPct <= minBatteryPct;
+            }
+        } catch (Exception ignored) {}
+        return false;
     }
 
     private void startCaptureLoop() {

@@ -21,6 +21,7 @@ const WebSocket = require("ws");
 const express = require("express");
 const cors = require("cors");
 const http = require("http");
+const crypto = require("crypto");
 
 const PORT = process.env.PORT || 3001;
 
@@ -48,9 +49,23 @@ const peers = new Map();
 const wss = new WebSocket.Server({ server, maxPayload: 64 * 1024 });
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+function safeEqualToken(a, b) {
+    if (typeof a !== "string" || typeof b !== "string") return false;
+    const bufA = Buffer.from(a, "utf8");
+    const bufB = Buffer.from(b, "utf8");
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function isValidId(val, maxLen = 128) {
+    return typeof val === "string" && val.length > 0 && val.length <= maxLen;
+}
+
 function send(ws, data) {
     if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify(data));
+        try {
+            ws.send(JSON.stringify(data));
+        } catch {}
     }
 }
 
@@ -99,9 +114,9 @@ wss.on("connection", (ws, req) => {
     const requiredToken = process.env.SIGNALING_TOKEN;
 
     if (requiredToken) {
-        if (!token || token !== requiredToken) {
+        if (!token || !safeEqualToken(token, requiredToken)) {
             console.error(`[RED Signaling] Unauthorized connection attempt from ${req.socket.remoteAddress} — missing or invalid token`);
-            ws.send(JSON.stringify({ type: "error", message: "Unauthorized: Invalid signaling token" }));
+            send(ws, { type: "error", message: "Unauthorized: Invalid signaling token" });
             ws.close();
             return;
         }
@@ -117,12 +132,20 @@ wss.on("connection", (ws, req) => {
     ws.on("message", (raw) => {
         let msg;
         try { msg = JSON.parse(raw); } catch { return; }
+        if (!msg || typeof msg !== "object" || Array.isArray(msg)) return;
 
         const { type, roomId, targetPeerId } = msg;
 
         switch (type) {
             // ── Register peer (optionally in a room) ─────────────────────
             case "register": {
+                if (
+                    (msg.peerId !== undefined && !isValidId(msg.peerId)) ||
+                    (msg.roomId !== undefined && !isValidId(msg.roomId))
+                ) {
+                    send(ws, { type: "error", message: "Invalid peerId or roomId" });
+                    return;
+                }
                 const requestedPeerId = msg.peerId || crypto.randomUUID?.() || `peer_${Date.now()}_${Math.random().toString(36).slice(2)}`;
                 const initialRoomId = msg.roomId || "red-global-mesh";
 
@@ -179,7 +202,10 @@ wss.on("connection", (ws, req) => {
                     return;
                 }
                 const targetRoom = msg.roomId;
-                if (!targetRoom) return;
+                if (!isValidId(targetRoom)) {
+                    send(ws, { type: "error", message: "Invalid roomId" });
+                    return;
+                }
 
                 const peerEntry = peers.get(peerId);
                 if (!peerEntry.rooms.has(targetRoom) && peerEntry.rooms.size >= 50) {
@@ -211,7 +237,7 @@ wss.on("connection", (ws, req) => {
 
             // ── Leave a specific room ─────────────────────────────────────
             case "leave-room": {
-                if (peerId && peers.has(peerId) && msg.roomId) {
+                if (peerId && peers.has(peerId) && isValidId(msg.roomId)) {
                     const room = rooms.get(msg.roomId);
                     if (room) {
                         room.delete(peerId);
@@ -238,7 +264,11 @@ wss.on("connection", (ws, req) => {
                 }
 
                 // If explicit targetPeerId is specified, route directly to that peer
-                if (targetPeerId) {
+                if (targetPeerId !== undefined && targetPeerId !== null) {
+                    if (!isValidId(targetPeerId)) {
+                        send(ws, { type: "error", message: "Invalid targetPeerId" });
+                        return;
+                    }
                     const target = peers.get(targetPeerId);
                     if (target && target.ws.readyState === WebSocket.OPEN) {
                         send(target.ws, { ...msg, fromPeer: peerId, senderId: peerId });
@@ -267,9 +297,9 @@ wss.on("connection", (ws, req) => {
                     send(ws, { type: "error", message: "Not registered" });
                     return;
                 }
-                const targetRecipient = targetPeerId || msg.recipient;
-                if (!targetRecipient) {
-                    send(ws, { type: "error", message: "Missing recipient for mesh-relay" });
+                const targetRecipient = targetPeerId !== undefined && targetPeerId !== null ? targetPeerId : msg.recipient;
+                if (!isValidId(targetRecipient)) {
+                    send(ws, { type: "error", message: "Missing or invalid recipient for mesh-relay" });
                     return;
                 }
 
@@ -311,19 +341,23 @@ wss.on("connection", (ws, req) => {
 });
 
 // Heartbeat — evict dead connections every 30s
-setInterval(() => {
+const heartbeatInterval = setInterval(() => {
     wss.clients.forEach(ws => {
         if (!ws.isAlive) { ws.terminate(); return; }
         ws.isAlive = false;
         ws.ping();
     });
 }, 30000);
+if (typeof heartbeatInterval.unref === "function") heartbeatInterval.unref();
+server.on("close", () => clearInterval(heartbeatInterval));
 
 // ── Start ─────────────────────────────────────────────────────────────────────
-server.listen(PORT, () => {
-    console.log(`\n🔴 RED Signaling Server v1.0 running`);
-    console.log(`   WebSocket: ws://localhost:${PORT}`);
-    console.log(`   Health:    http://localhost:${PORT}/health\n`);
-});
+if (require.main === module) {
+    server.listen(PORT, () => {
+        console.log(`\n🔴 RED Signaling Server v1.0 running`);
+        console.log(`   WebSocket: ws://localhost:${PORT}`);
+        console.log(`   Health:    http://localhost:${PORT}/health\n`);
+    });
+}
 
 module.exports = { app, server };

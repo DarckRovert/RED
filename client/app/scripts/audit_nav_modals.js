@@ -15,14 +15,36 @@ for (const file of files) {
                            /\{\s*onClose\s*[,:\)]/.test(code);
     if (!acceptsOnClose) continue;
 
-    // Check occurrences in page.tsx
+    // Check occurrences in page.tsx, assembling full multiline JSX opening tags
     const lines = pageContent.split('\n');
     const usages = [];
-    lines.forEach((line, idx) => {
-        if (line.includes(`<${compName}`)) {
-            usages.push({ lineNum: idx + 1, content: line.trim() });
+    const tagRe = new RegExp(`<${compName}(?=[\\s/>]|$)`);
+    for (let idx = 0; idx < lines.length; idx++) {
+        const line = lines[idx];
+        const m = tagRe.exec(line);
+        if (!m) continue;
+        let snippet = line.slice(m.index);
+        let j = idx;
+        let endFound = false;
+        while (!endFound) {
+            let pos = 0;
+            while (pos < snippet.length) {
+                const gt = snippet.indexOf('>', pos);
+                if (gt === -1) break;
+                if (gt > 0 && snippet[gt - 1] === '=') {
+                    pos = gt + 1;
+                    continue;
+                }
+                snippet = snippet.slice(0, gt + 1);
+                endFound = true;
+                break;
+            }
+            if (endFound || j + 1 >= lines.length || j - idx >= 20) break;
+            j++;
+            snippet += ' ' + lines[j].trim();
         }
-    });
+        usages.push({ lineNum: idx + 1, content: snippet.trim() });
+    }
 
     if (usages.length > 0) {
         results.push({ compName, usages });
@@ -33,7 +55,7 @@ console.log(`Found ${results.length} components accepting onClose used in page.t
 for (const r of results) {
     console.log(`=== ${r.compName} ===`);
     for (const u of r.usages) {
-        const hasOnCloseProp = u.content.includes('onClose=');
+        const hasOnCloseProp = /\bonClose\s*=/.test(u.content);
         console.log(`  Line ${u.lineNum}: ${u.content} -> ${hasOnCloseProp ? '✅ HAS onClose' : '❌ MISSING onClose'}`);
     }
 }

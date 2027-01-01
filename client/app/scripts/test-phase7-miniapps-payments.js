@@ -7,6 +7,9 @@
 
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
+
 let passed = 0;
 let failed = 0;
 const errors = [];
@@ -345,6 +348,64 @@ assert(!BUILTIN_MANIFESTS[1].permissions.includes('payments.request'), 'MeshWiki
 // Battleship uses mesh but no payments
 assert(BUILTIN_MANIFESTS[2].permissions.includes('mesh.subscribe'), 'Battleship uses mesh.subscribe');
 assert(!BUILTIN_MANIFESTS[2].permissions.includes('payments.request'), 'Battleship does NOT request payments');
+
+// RedSDKBridge audio handlers must enforce 'microphone' permission
+{
+    const bridgePath = path.resolve(__dirname, '../src/lib/miniapp/RedSDKBridge.ts');
+    const bridgeSrc = fs.readFileSync(bridgePath, 'utf8');
+    const audioCases = [
+        'media.startAudioCapture',
+        'media.pauseAudioCapture',
+        'media.resumeAudioCapture',
+        'media.getAudioCaptureStatus',
+        'media.drainPendingAudioChunks',
+        'media.ackAudioChunk',
+        'media.checkAudioPermissions',
+        'media.requestAudioPermissions',
+        'media.stopAudioCapture',
+    ];
+    for (const methodName of audioCases) {
+        const marker = `case '${methodName}':`;
+        const idx = bridgeSrc.indexOf(marker);
+        assert(idx !== -1, `RedSDKBridge defines ${methodName}`);
+        const slice = bridgeSrc.slice(idx, idx + 220);
+        assert(
+            slice.includes("this.requirePermission('microphone');"),
+            `RedSDKBridge ${methodName} enforces requirePermission('microphone')`
+        );
+    }
+
+    const visionCases = [
+        'media.openLiveVisionSession',
+        'media.updateLiveVisionState',
+        'media.closeLiveVisionSession',
+    ];
+    for (const methodName of visionCases) {
+        const marker = `case '${methodName}':`;
+        const idx = bridgeSrc.indexOf(marker);
+        assert(idx !== -1, `RedSDKBridge defines ${methodName}`);
+        const slice = bridgeSrc.slice(idx, idx + 220);
+        assert(
+            slice.includes("this.requirePermission('camera');"),
+            `RedSDKBridge ${methodName} enforces requirePermission('camera')`
+        );
+    }
+
+    const mbtilesSrc = fs.readFileSync(
+        path.resolve(__dirname, '../android/app/src/main/java/f/red/app/MbtilesPackageReader.java'),
+        'utf8'
+    );
+    assert(mbtilesSrc.includes('z < 0 || z > 28'), 'MbtilesPackageReader bounds zoom level');
+    assert(mbtilesSrc.includes('1L << z'), 'MbtilesPackageReader uses 64-bit shift');
+
+    const proxySrc = fs.readFileSync(
+        path.resolve(__dirname, '../android/app/src/main/java/f/red/app/RedProxyServer.java'),
+        'utf8'
+    );
+    assert(proxySrc.includes('MAX_HTTP_BODY_BYTES'), 'RedProxyServer caps Content-Length');
+    assert(proxySrc.includes('invalidContentLength'), 'RedProxyServer rejects negative/invalid Content-Length');
+    assert(proxySrc.includes('0x9B') && proxySrc.includes('b0 >= 240'), 'RedProxyServer blocks NAT64 and reserved IPv4');
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Summary

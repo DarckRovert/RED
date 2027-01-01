@@ -334,12 +334,16 @@ public class RedProxyServer {
         if (raw.length == 4) {
             int b0 = raw[0] & 0xFF;
             int b1 = raw[1] & 0xFF;
-            // CGNAT 100.64.0.0/10
-            if (b0 == 100 && b1 >= 64 && b1 <= 127) return true;
+            // 0.0.0.0/8, CGNAT 100.64.0.0/10, Benchmarking 198.18.0.0/15, Reserved 240.0.0.0/4
+            if (b0 == 0
+                    || (b0 == 100 && b1 >= 64 && b1 <= 127)
+                    || (b0 == 198 && (b1 & 0xFE) == 18)
+                    || b0 >= 240) return true;
         } else if (raw.length == 16) {
             int b0 = raw[0] & 0xFF;
-            // IPv6 ULA fc00::/7
+            // IPv6 ULA fc00::/7 & NAT64 64:ff9b::/96
             if ((b0 & 0xFE) == 0xFC) return true;
+            if (raw[0] == 0x00 && raw[1] == 0x64 && raw[2] == (byte) 0xFF && raw[3] == (byte) 0x9B) return true;
         }
         return false;
     }
@@ -648,8 +652,10 @@ public class RedProxyServer {
         }
 
         // Leer cabeceras entrantes antes de conectar para resolver Host y Content-Length
+        final int MAX_HTTP_BODY_BYTES = 64 * 1024 * 1024;
         List<String> headers = new ArrayList<>();
         int contentLength = 0;
+        boolean invalidContentLength = false;
         try {
             while (true) {
                 String line = readLine(clientIn);
@@ -670,12 +676,28 @@ public class RedProxyServer {
                     }
                 } else if (lower.startsWith("content-length:")) {
                     try {
-                        contentLength = Integer.parseInt(line.substring(15).trim());
-                    } catch (Exception ignored) {}
+                        long parsedLen = Long.parseLong(line.substring(15).trim());
+                        if (parsedLen < 0 || parsedLen > MAX_HTTP_BODY_BYTES) {
+                            invalidContentLength = true;
+                        } else {
+                            contentLength = (int) parsedLen;
+                        }
+                    } catch (Exception ignored) {
+                        invalidContentLength = true;
+                    }
                 }
             }
         } catch (Exception e) {
             Log.w(TAG, "Error leyendo cabeceras HTTP: " + e.getMessage());
+            return;
+        }
+
+        if (invalidContentLength) {
+            try {
+                byte[] err = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\n\r\nInvalid Content-Length header\r\n".getBytes();
+                clientOut.write(err);
+                clientOut.flush();
+            } catch (Exception ignored) {}
             return;
         }
 
