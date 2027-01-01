@@ -150,8 +150,21 @@ wss.on("connection", (ws, req) => {
                 const initialRoomId = msg.roomId || "red-global-mesh";
 
                 const existing = peers.get(requestedPeerId);
-                if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket.OPEN) {
+                if (
+                    existing &&
+                    existing.ws !== ws &&
+                    (existing.ws.readyState === WebSocket.OPEN || existing.ws.readyState === WebSocket.CONNECTING)
+                ) {
                     send(ws, { type: "error", message: "peerId already connected" });
+                    return;
+                }
+                if (
+                    existing &&
+                    existing.ws === ws &&
+                    !existing.rooms.has(initialRoomId) &&
+                    existing.rooms.size >= 50
+                ) {
+                    send(ws, { type: "error", message: "Peer room limit reached (max 50)" });
                     return;
                 }
 
@@ -166,12 +179,17 @@ wss.on("connection", (ws, req) => {
                     return;
                 }
 
+                if (existing && existing.ws !== ws) {
+                    // Stale CLOSING/CLOSED socket: evict old room memberships before takeover
+                    removePeer(requestedPeerId, existing.ws);
+                }
+
                 if (peerId && peerId !== requestedPeerId) {
                     removePeer(peerId, ws);
                 }
 
                 peerId = requestedPeerId;
-                let peerEntry = existing;
+                let peerEntry = peers.get(peerId);
                 if (!peerEntry) {
                     peerEntry = { ws, rooms: new Set(), registeredAt: Date.now() };
                     peers.set(peerId, peerEntry);

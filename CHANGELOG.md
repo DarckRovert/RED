@@ -1,6 +1,11 @@
 # Changelog
 
 ## [Unreleased] - Post-126.6.4 Mesh & Relay Hardening
+### Signaling Room Cap & Socket Takeover Hardening (2027-01-01)
+- **Signaling Server (`signaling/server.js`, `signaling/test_signaling.js`):** Enforced a per-peer `50`-room cap in `register`, rejected socket takeover while an existing socket is `WebSocket.CONNECTING`, and evicted stale rooms via `removePeer` on safe socket takeover.
+- **Regression Suite (`signaling/test_signaling.js`):** Added 2 regression tests covering the per-peer room cap and safe socket takeover (`SIGNALING_TESTS_PASSED`).
+- **Verification:** `tsc --noEmit=0`, `eslint --quiet=0`, `check_release_integrity.js --strict` (`50/50`, `0` errors / `0` warnings), `test:miniapps` (`91 passed, 0 failed`), `signaling/test_signaling.js` (`SIGNALING_TESTS_PASSED`), `cargo test` (`131 passed`).
+
 ### Security, Signaling, Android & MiniApp Hardening (2026-12-31)
 - **Signaling Server (`signaling/server.js`, `signaling/test_signaling.js`):** Added constant-time auth comparison (`timingSafeEqual`), strict JSON object validation, `isValidId` enforcement, and `setInterval` cleanup with a dedicated regression suite (`signaling/test_signaling.js`).
 - **MiniApp Permissions & Audit (`client/app/src/lib/miniapp/RedSDKBridge.ts`, `client/app/scripts/audit_nav_modals.js`, `client/app/scripts/test-phase7-miniapps-payments.js`):** Enforced `requirePermission('microphone')` on `checkAudioPermissions`/`requestAudioPermissions`/`stopAudioCapture` and `requirePermission('camera')` on `closeLiveVisionSession`; added multiline JSX parsing in `audit_nav_modals.js` and expanded MiniApp regression tests.

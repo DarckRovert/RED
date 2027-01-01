@@ -28,7 +28,7 @@ Este documento define el protocolo formal de validación y control de calidad pr
 - [x] `GOVERNANCE.md` → Sincronizado con reglas de pre-flight build hygiene y SSOT atómico.
 - [x] `CHANGELOG.md` → Entrada de v126.6.4 registrando SSE `?token=`, alias Disguise, FGS `onTimeout`, auth `blind_relay`/FEC/Onion/IPv6/voucher, singleton `RedNode`, CSP y `FLAG_SECURE`.
 - [x] `SHA256SUMS.txt` → Hash `E2EC047D76B5F09184B7C01C3C3CDE01C36677BA21CA96306FAD880056055B45` para `red-v126.6.4-release.apk` y `red-latest.apk`.
-- [x] **Integridad Canónica:** `node client/app/scripts/check_release_integrity.js --strict` ejecutado con **50/50 checks aprobados (100%)**, `test:miniapps` **91/91** y `signaling/test_signaling.js` **PASS**.
+- [x] **Integridad Canónica:** `node client/app/scripts/check_release_integrity.js --strict` ejecutado (`2027-01-01`, post-hardening de signaling room cap y safe takeover) con **50/50 checks aprobados (100%)**, `test:miniapps` **91/91**, `cargo test` **131/131** y `signaling/test_signaling.js` **PASS**.
 
 ### Higiene del Repositorio & Soberanía CI/CD
 - [x] **0 errores** de tipos TypeScript en la compilación de producción (`tsc --noEmit`).
