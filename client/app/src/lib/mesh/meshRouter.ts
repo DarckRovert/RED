@@ -180,8 +180,8 @@ export type MeshMessageHandler = (packet: MeshPacket) => void;
 
 interface PendingIdentityQuery {
   resolve: (info: { identity_hash: string; display_name: string; public_key?: string }) => void;
-  reject: (err: any) => void;
-  timer: any;
+  reject: (err: unknown) => void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 class MeshRouter {
@@ -230,9 +230,9 @@ class MeshRouter {
     return map;
   })();
 
-  private purgeInterval: any = null;
-  private flushInterval: any = null;
-  private pruneInterval: any = null;
+  private purgeInterval: ReturnType<typeof setInterval> | null = null;
+  private flushInterval: ReturnType<typeof setInterval> | null = null;
+  private pruneInterval: ReturnType<typeof setInterval> | null = null;
   private isStarted = false;
 
   /** Pending identity query promises keyed by hardware device ID or sender hash */

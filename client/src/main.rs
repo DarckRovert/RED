@@ -213,7 +213,8 @@ fn print_banner() {
 
 /// Get storage encryption key
 fn get_storage_key() -> [u8; 32] {
-    derive_symmetric_key(b"client-password", b"red-salt", b"storage-key").unwrap()
+    derive_symmetric_key(b"client-password", b"red-salt", b"storage-key")
+        .expect("static storage KDF parameters must remain valid")
 }
 
 fn get_data_dir() -> PathBuf {
@@ -480,8 +481,7 @@ async fn interactive_mode() -> anyhow::Result<()> {
                             } else {
                                 println!("{}", "Usage: send <ID> <message>".yellow());
                             }
-                        } else if line.starts_with("chat ") {
-                            let contact = line.strip_prefix("chat ").unwrap();
+                        } else if let Some(contact) = line.strip_prefix("chat ") {
                             open_chat(contact).await?;
                         } else {
                             println!("{} {}", "Unknown command:".red(), line);

@@ -1378,7 +1378,7 @@ impl Node {
                         .addresses
                         .first()
                         .copied()
-                        .unwrap_or_else(|| "127.0.0.1:0".parse().unwrap()),
+                        .unwrap_or_else(|| std::net::SocketAddr::from(([127, 0, 0, 1], 0))),
                 }],
             };
 
@@ -1450,7 +1450,7 @@ impl Node {
                             identity_hash: Some(recipient.clone()),
                             protocol_version: 1,
                             user_agent: "red-node".to_string(),
-                            addresses: vec!["127.0.0.1:0".parse().unwrap()],
+                            addresses: vec![std::net::SocketAddr::from(([127, 0, 0, 1], 0))],
                         }
                     });
 
@@ -1528,7 +1528,7 @@ impl Node {
                             .addresses
                             .first()
                             .copied()
-                            .unwrap_or_else(|| "127.0.0.1:0".parse().unwrap()),
+                            .unwrap_or_else(|| std::net::SocketAddr::from(([127, 0, 0, 1], 0))),
                     }],
                 };
 

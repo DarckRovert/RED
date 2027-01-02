@@ -83,12 +83,12 @@ interface I18nContextValue {
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
-function getNestedTranslation(dict: any, keyPath: string): string | undefined {
+function getNestedTranslation(dict: unknown, keyPath: string): string | undefined {
     const keys = keyPath.split('.');
-    let current = dict;
+    let current: unknown = dict;
     for (const k of keys) {
-        if (current && typeof current === 'object' && k in current) {
-            current = current[k];
+        if (current && typeof current === 'object' && k in (current as Record<string, unknown>)) {
+            current = (current as Record<string, unknown>)[k];
         } else {
             return undefined;
         }

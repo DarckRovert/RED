@@ -214,8 +214,11 @@ impl OnionRouter {
                 encrypted,
             });
 
+            let layer_ref = layers.last().ok_or_else(|| {
+                crate::crypto::CryptoError::EncryptionError("No onion layers constructed".to_string())
+            })?;
             // The encrypted layer becomes the payload for the next (outer) layer
-            current_payload = bincode::serialize(&layers.last().unwrap())
+            current_payload = bincode::serialize(layer_ref)
                 .map_err(|e| crate::crypto::CryptoError::EncryptionError(e.to_string()))?;
         }
 

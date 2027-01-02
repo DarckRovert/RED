@@ -250,7 +250,7 @@ impl Libp2pTransport {
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(45)).await;
-                let count = connected_count.lock().unwrap().len();
+                let count = connected_count.lock().unwrap_or_else(|e| e.into_inner()).len();
                 if count == 0 {
                     if let Ok(IpAddr::V4(ipv4)) = get_local_ip() {
                         let octets = ipv4.octets();
@@ -262,10 +262,9 @@ impl Libp2pTransport {
 
                             // GAP-42 FIX: Try both current (7331) and legacy (4556) ports for cross-version compatibility
                             for port in [7331, 4556] {
-                                let target_ma: Multiaddr =
-                                    format!("/ip4/{}/tcp/{}", target_ip, port).parse().unwrap();
-                                let _ =
-                                    cmd_tx_loop.send(TransportCommand::Connect(target_ma)).await;
+                                if let Ok(target_ma) = format!("/ip4/{}/tcp/{}", target_ip, port).parse::<Multiaddr>() {
+                                    let _ = cmd_tx_loop.send(TransportCommand::Connect(target_ma)).await;
+                                }
                             }
                         }
                     }
@@ -304,9 +303,9 @@ impl Libp2pTransport {
                                     swarm.behaviour_mut().kademlia.add_address(&peer_id, addr.clone());
 
                                     // GAP-1 FIX: Insert the full PeerId bytes (usually ~38 bytes)
-                                    connected_clone.lock().unwrap().insert(peer_id.to_bytes());
+                                    connected_clone.lock().unwrap_or_else(|e| e.into_inner()).insert(peer_id.to_bytes());
 
-                                    let mut kp = known_peers_clone.lock().unwrap();
+                                    let mut kp = known_peers_clone.lock().unwrap_or_else(|e| e.into_inner());
                                     let target_id_bytes = {
                                         let b = peer_id.to_bytes();
                                         let mut arr = [0u8; 32];
@@ -335,7 +334,7 @@ impl Libp2pTransport {
                             // GAP-1 FIX: Track ConnectionClosed to keep the set accurate
                             SwarmEvent::ConnectionClosed { peer_id, .. } => {
                                 debug!("Peer disconnected: {}", peer_id);
-                                connected_clone.lock().unwrap().remove(&peer_id.to_bytes());
+                                connected_clone.lock().unwrap_or_else(|e| e.into_inner()).remove(&peer_id.to_bytes());
                                 let target_id_bytes = {
                                     let b = peer_id.to_bytes();
                                     let mut arr = [0u8; 32];
@@ -343,7 +342,7 @@ impl Libp2pTransport {
                                     arr[..len].copy_from_slice(&b[..len]);
                                     arr
                                 };
-                                known_peers_clone.lock().unwrap().retain(|p| p.id.as_bytes() != target_id_bytes.as_slice());
+                                known_peers_clone.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| p.id.as_bytes() != target_id_bytes.as_slice());
                             }
                             SwarmEvent::Behaviour(RedBehaviourEvent::Kademlia(kad::Event::OutboundQueryProgressed { id, result, .. })) => {
                                 match result {
@@ -395,7 +394,7 @@ impl Libp2pTransport {
                                             if let Ok(identity_hash) = crate::identity::IdentityHash::from_hex(hash_str) {
                                                 if let Ok(pk_bytes) = hex::decode(pk_str) {
                                                     if pk_bytes.len() == 32 {
-                                                        let mut kp = known_peers_clone.lock().unwrap();
+                                                        let mut kp = known_peers_clone.lock().unwrap_or_else(|e| e.into_inner());
                                                         let target_id_bytes = {
                                                             let b = peer_id.to_bytes();
                                                             let mut arr = [0u8; 32];
@@ -484,8 +483,8 @@ impl Libp2pTransport {
                                     swarm.behaviour_mut().gossipsub.add_explicit_peer(&peer_id);
 
                                     // Robust entry into connected set
-                                    connected_clone.lock().unwrap().insert(peer_id.to_bytes());
-                                    let mut kp = known_peers_clone.lock().unwrap();
+                                    connected_clone.lock().unwrap_or_else(|e| e.into_inner()).insert(peer_id.to_bytes());
+                                    let mut kp = known_peers_clone.lock().unwrap_or_else(|e| e.into_inner());
                                     if !kp.iter().any(|p| p.id.as_bytes() == peer_id.to_bytes().as_slice()) {
                                         if let Some(socket) = multiaddr_to_socketaddr(&addr) {
                                             kp.push(crate::network::PeerInfo {
@@ -511,8 +510,8 @@ impl Libp2pTransport {
                                 for (peer_id, _addr) in list {
                                     debug!("mDNS peer expired: {}", peer_id);
                                     swarm.behaviour_mut().gossipsub.remove_explicit_peer(&peer_id);
-                                    connected_clone.lock().unwrap().remove(&peer_id.to_bytes());
-                                    known_peers_clone.lock().unwrap().retain(|p| p.id.as_bytes() != peer_id.to_bytes().as_slice());
+                                    connected_clone.lock().unwrap_or_else(|e| e.into_inner()).remove(&peer_id.to_bytes());
+                                    known_peers_clone.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| p.id.as_bytes() != peer_id.to_bytes().as_slice());
                                 }
                             }
                             _ => {}
@@ -579,7 +578,7 @@ impl Libp2pTransport {
                                     let _ = swarm.behaviour_mut().kademlia.start_providing(kad::RecordKey::new(&peer_id.to_bytes()));
                                 }
                                 TransportCommand::GetKnownPeers(tx) => {
-                                    let peers = known_peers_clone.lock().unwrap().clone();
+                                    let peers = known_peers_clone.lock().unwrap_or_else(|e| e.into_inner()).clone();
                                     let _ = tx.send(peers).await;
                                 }
                                 TransportCommand::DisconnectWanPeers => {
@@ -696,7 +695,7 @@ impl Transport for Libp2pTransport {
         // We use prefix-based matching and storage to avoid exclusion.
         self.connected_peers
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .iter()
             .filter(|bytes| !bytes.is_empty())
             .map(|bytes| {
@@ -709,7 +708,7 @@ impl Transport for Libp2pTransport {
     }
 
     fn known_peers(&self) -> Vec<crate::network::PeerInfo> {
-        self.known_peers.lock().unwrap().clone()
+        self.known_peers.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     fn is_connected(&self, peer_id: &PeerId) -> bool {
@@ -717,7 +716,7 @@ impl Transport for Libp2pTransport {
         let target = peer_id.as_bytes();
         self.connected_peers
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .iter()
             .any(|bytes| bytes.starts_with(target) || target.starts_with(bytes.as_slice()))
     }

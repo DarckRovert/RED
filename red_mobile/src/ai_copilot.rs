@@ -177,13 +177,15 @@ impl AICopilotEngine {
         // 1. Intentar reutilizar modelo y tokenizer en RAM si ya están cargados para esta misma ruta
         let cached_opt = {
             let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
-            if st.active_model_path == path_str
-                && st.cached_model.is_some()
-                && st.cached_tokenizer.is_some()
-            {
-                let m = st.cached_model.take().unwrap();
-                let t = st.cached_tokenizer.clone().unwrap();
-                Some((m, t))
+            if st.active_model_path == path_str {
+                match (st.cached_model.take(), st.cached_tokenizer.clone()) {
+                    (Some(m), Some(t)) => Some((m, t)),
+                    (m_opt, t_opt) => {
+                        st.cached_model = m_opt;
+                        st.cached_tokenizer = t_opt;
+                        None
+                    }
+                }
             } else {
                 // Si la ruta cambió, liberar la memoria anterior para evitar sobreconsumo
                 st.cached_model = None;

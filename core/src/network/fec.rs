@@ -245,8 +245,7 @@ impl FecDecoder {
                 let chunk = self
                     .received_chunks
                     .iter()
-                    .find(|c| c.chunk_index == i as u8)
-                    .unwrap();
+                    .find(|c| c.chunk_index == i as u8)?;
                 payload.extend_from_slice(&chunk.data);
             }
             payload.truncate(self.original_len);

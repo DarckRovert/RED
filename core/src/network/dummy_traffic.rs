@@ -40,7 +40,9 @@ pub struct TrafficStats {
 impl DummyTrafficGenerator {
     /// Create a new dummy traffic generator
     pub fn new(lambda: f64) -> Self {
-        let exp_dist = Exp::new(lambda).unwrap_or_else(|_| Exp::new(DEFAULT_LAMBDA).unwrap());
+        let exp_dist = Exp::new(lambda)
+            .or_else(|_| Exp::new(DEFAULT_LAMBDA))
+            .unwrap_or_else(|_| Exp::new(1.0).expect("valid default Exp rate"));
         let next_send = Instant::now() + Self::sample_delay(&exp_dist);
 
         Self {
@@ -127,7 +129,9 @@ impl DummyTrafficGenerator {
     /// Update the rate parameter
     pub fn set_lambda(&mut self, lambda: f64) {
         self.lambda = lambda;
-        self.exp_dist = Exp::new(lambda).unwrap_or_else(|_| Exp::new(DEFAULT_LAMBDA).unwrap());
+        self.exp_dist = Exp::new(lambda)
+            .or_else(|_| Exp::new(DEFAULT_LAMBDA))
+            .unwrap_or_else(|_| Exp::new(1.0).expect("valid default Exp rate"));
     }
 }
 
@@ -276,7 +280,10 @@ pub fn populate_decoy_vault(
 
     for (i, (name, first_msg)) in fake_contacts.iter().enumerate() {
         use crate::identity::IdentityBuilder;
-        let fake_id = IdentityBuilder::new().build().unwrap();
+        let fake_id = match IdentityBuilder::new().build() {
+            Ok(id) => id,
+            Err(_) => continue,
+        };
         let fake_hash = fake_id.identity_hash().clone();
 
         let contact = crate::storage::Contact {
