@@ -1,6 +1,12 @@
 # Changelog
 
 ## [Unreleased] - Post-126.6.4 Mesh & Relay Hardening
+### Rust `.unwrap()` Hardening, `VERSION`, TS Typing & Release Rebuild (`2027-01-01`, `24f16ec4`)
+- **Estabilidad Rust (`libp2p_transport.rs`, `node.rs`, `dummy_traffic.rs`, `ai_copilot.rs`, `client/src/main.rs`, `routing.rs`, `fec.rs`):** Eliminados `27` `.unwrap()` fuera de tests; creado archivo `VERSION` (`126.6.4`).
+- **Tipado TypeScript (`i18nEngine.tsx`, `meshRouter.ts`):** Tipados `6` `: any` restantes.
+- **Rebuild y recarga release (`red-node.exe`):** Recompilado `cargo build --release --bin red-node` (`17,528,832 B`, `2027-01-01T23:14:46`, `exit 0`) y recargado en vivo en `:7331` (PID `16760`, `23:15:09`).
+- **Verificación:** `cargo test --workspace` **`131 passed`**, `cargo check` `client` `exit 0`, `check_release_integrity.js --strict` **`50/0/0`**, `tsc` + `eslint` (`0` errores), `test:miniapps` **`91/0`**.
+
 ### Signaling Room Cap & Socket Takeover Hardening (2027-01-01)
 - **Signaling Server (`signaling/server.js`, `signaling/test_signaling.js`):** Enforced a per-peer `50`-room cap in `register`, rejected socket takeover while an existing socket is `WebSocket.CONNECTING`, and evicted stale rooms via `removePeer` on safe socket takeover.
 - **Regression Suite (`signaling/test_signaling.js`):** Added 2 regression tests covering the per-peer room cap and safe socket takeover (`SIGNALING_TESTS_PASSED`).
